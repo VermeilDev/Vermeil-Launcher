@@ -1,16 +1,19 @@
-## 0.1.0 (Alpha Build 16)
+## 0.1.0 (Alpha Build 17)
 
 ### Changed
 
-- Debounced settings slider disk saves while retaining immediate 60 FPS visual responsiveness during drag
-- Isolated logs popout bundle to reduce separate window launch overhead
+- Overhauled the launcher UI across Home, Library, Skins, Downloads, Custom Setup, Import Instance, Account, Settings, modals, and the boot splash
+- Redesigned Home into a two-stage full-viewport console with a 3D character launch stage, split-cassette recent world/server switcher, and exact-fit landscape Minecraft news deck
+- Reworked Downloads into a transfer manager with instant search, flat category filters, conditional active/queue panel, and a 5-column structured transfer ledger
+- Reworked Custom Setup and Import Instance into flush-bottom two-column workbenches with a 5-up loader strip and an internally scrolling Share Code mod inspector
+- Refined the 6 launcher themes (Aurora, Jade, Ember, Graphite, Abyss, Amethyst) and smoked-glass floating dock with mechanical keycaps and a clipped center action glint
+- Prefetched lazy screen chunks during idle time, added in-memory IPC read caching and request deduplication, and simplified route-level CSS for faster screen transitions
 
 ### Fixed
 
-- Enforced strict path sanitization across modpack file downloads and archive override extractions to prevent directory traversal
-- Enforced strict SHA-1 hash verification for mod and archive downloads
-- Hardened IPC handlers to restrict file opening to images within the launcher directory and prevent directory traversal on instance deletion
-- Restricted article metadata fetching strictly to official Mojang launchercontent endpoints
-- Sanitized HTML error responses on local OAuth loopback server
-- Capped network ping packets and mod jar zip entry reads to prevent memory exhaustion
-- Restricted webview asset protocol scope to application data directories and removed unsafe-eval from content security policy
+- Raised the titlebar stacking layer so the account dropdown always renders above screen headers and modal backdrops
+- Eliminated 8-bit gradient banding on 3D character and skin stages and fixed rounded-corner highlight thinning on hovered and selected cards
+
+### Documentation
+
+- Updated [UI.md](docs/UI.md), [DEVELOPMENT.md](docs/DEVELOPMENT.md), and [README.md](README.md) with the revised design tokens, layout patterns, and theme roster
