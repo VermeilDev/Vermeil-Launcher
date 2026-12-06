@@ -161,7 +161,7 @@ const CompanionDetailModal: Component<Props> = (props) => {
                   <span class="modal-title mod-detail-title">Vermeil Companion Mod</span>
                   <span
                     class="mod-source-badge"
-                    style="background: rgba(139, 92, 246, 0.15); border: 1px solid rgba(139, 92, 246, 0.4); color: var(--accent-rim);"
+                    style="background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); color: var(--accent);"
                   >
                     <IconBolt /> Managed
                   </span>
@@ -275,7 +275,7 @@ const CompanionDetailModal: Component<Props> = (props) => {
                               <Show when={b.is_active}>
                                 <span
                                   class="badge"
-                                  style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4);"
+                                  style="background: var(--success-soft); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 40%, transparent);"
                                 >
                                   Active on disk
                                 </span>
@@ -310,7 +310,7 @@ const CompanionDetailModal: Component<Props> = (props) => {
                   <Show when={selectedBuild()!.is_active}>
                     <span
                       class="badge"
-                      style="background: rgba(16, 185, 129, 0.15); color: #10b981; border: 1px solid rgba(16, 185, 129, 0.4); font-size: 10px; padding: 1px 5px;"
+                      style="background: var(--success-soft); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 40%, transparent); font-size: 10px; padding: 1px 5px;"
                     >
                       Active
                     </span>
@@ -321,7 +321,7 @@ const CompanionDetailModal: Component<Props> = (props) => {
             <div class="mod-footer-actions">
               <button
                 type="button"
-                class="btn mod-footer-close-btn"
+                class="btn btn--subtle"
                 onClick={props.onClose}
                 disabled={reinstalling()}
               >
@@ -329,7 +329,7 @@ const CompanionDetailModal: Component<Props> = (props) => {
               </button>
               <button
                 type="button"
-                class={`btn ${isSelectedActive() ? "btn--secondary" : "btn--primary"}`}
+                class={`btn ${isSelectedActive() ? "btn--neutral" : "btn--primary"}`}
                 disabled={reinstalling() || !selectedBuild()}
                 onClick={handleReinstallOrSwitch}
               >

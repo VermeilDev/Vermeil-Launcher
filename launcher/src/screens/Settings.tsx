@@ -3,7 +3,8 @@
 
 import { Component, createSignal, createResource, Show, For, onMount, onCleanup, createEffect } from "solid-js";
 import { getSettings, saveSettings, setWindowPreset, getCacheSize, purgeCache, getSharedGameDataSize, purgeSharedGameData, getAppDirectory, openAppDirectory, LauncherSettings, detectJavaInstallations, validateJavaPath, setJavaPath, installRecommendedJava, deleteJavaInstall, pruneInvalidJavaPaths, getSystemMemory, JavaInstall, testCurseforgeKey, testModrinthToken, ApiKeyTestResult } from "../ipc/commands";
-import { setActiveScreen, setActiveInstanceId, setInitialInstanceTab, instances, showToast, setDownloadToastsEnabled, setAutoHideDockSetting, setPaginationPosition, applyTheme, applyRuntimeSettings, trackDownload, completeDownload, failDownload, downloads } from "../App";
+import { setActiveScreen, setActiveInstanceId, setInitialInstanceTab, instances, refetchInstances, showToast, setDownloadToastsEnabled, setAutoHideDockSetting, setPaginationPosition, applyTheme, applyRuntimeSettings, trackDownload, completeDownload, failDownload, downloads, cloudConnected, isDockHidden } from "../App";
+import { loadFavorites } from "../services/favorites";
 import { THEMES } from "../lib/theme";
 import { checkForUpdates } from "../services/updater";
 import { getVersion } from "@tauri-apps/api/app";
@@ -199,6 +200,27 @@ const Settings: Component = () => {
 
   const hasAnyMatches = () => !isSearching() || matchesGeneral() || matchesAbout() || matchesResources() || matchesInstances() || matchesKeybinds();
   const [settings, { refetch, mutate }] = createResource(getSettings);
+  const [savedBaseline, setSavedBaseline] = createSignal<LauncherSettings | null>(null);
+  const [savingChanges, setSavingChanges] = createSignal(false);
+  let ignoreNextSettingsEvent = false;
+
+  // Seed baseline once initial settings finish loading from disk.
+  createEffect(() => {
+    const s = settings();
+    if (s && savedBaseline() === null) {
+      setSavedBaseline(structuredClone(s));
+    }
+  });
+
+  const hasUnsavedChanges = () => {
+    const cur = settings();
+    const base = savedBaseline();
+    if (!cur || !base) return false;
+    if (cfKeyDraft() !== null && cfKeyDraft()!.trim() !== (base.curseforge_api_key ?? "")) return true;
+    if (modrinthTokenDraft() !== null && modrinthTokenDraft()!.trim() !== (base.modrinth_token ?? "")) return true;
+    return JSON.stringify(cur) !== JSON.stringify(base);
+  };
+
   const [appVersion] = createResource(getVersion);
   const [appDirectory] = createResource(getAppDirectory);
   const [systemMemoryMb] = createResource(getSystemMemory);
@@ -214,41 +236,65 @@ const Settings: Component = () => {
   type VS = LauncherSettings["video_settings"];
   const vs = (): VS => settings()!.video_settings;
 
-  // When the game exits, the backend reads options.txt back and emits the
-  // merged video settings. Fold them into the resource so an open Settings
-  // screen reflects in-game changes live (single source of truth).
-  // Also listen for cloud sync and external settings changes to keep the UI
-  // reactively in sync with disk state.
+  // Sync external updates (in-game options.txt sync, explicit cloud restore,
+  // or Java runtime installs) without clobbering unsaved user edits.
   onMount(() => {
     let unlistenVideo: (() => void) | undefined;
     let unlistenCloud: (() => void) | undefined;
     let cancelled = false;
 
+    const refreshFromDisk = async () => {
+      const fresh = await refetch();
+      if (fresh) setSavedBaseline(structuredClone(fresh));
+    };
+
     listen<VS>("video-settings-synced", (e) => {
+      if (hasUnsavedChanges()) return;
       const cur = settings();
-      if (cur) mutate({ ...cur, video_settings: e.payload });
+      if (cur) {
+        const next = { ...cur, video_settings: e.payload };
+        mutate(next);
+        setSavedBaseline(structuredClone(next));
+      }
     }).then((fn) => {
       if (cancelled) fn();
       else unlistenVideo = fn;
     });
 
     listen("cloud-settings-synced", () => {
-      refetch();
+      if (!hasUnsavedChanges()) {
+        void refreshFromDisk();
+      }
     }).then((fn) => {
       if (cancelled) fn();
       else unlistenCloud = fn;
     });
 
     const onSettingsChanged = () => {
-      refetch();
+      if (ignoreNextSettingsEvent) {
+        ignoreNextSettingsEvent = false;
+        return;
+      }
+      if (!hasUnsavedChanges()) {
+        void refreshFromDisk();
+      }
     };
     window.addEventListener("vermeil-settings-changed", onSettingsChanged);
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && hasUnsavedChanges()) {
+        e.preventDefault();
+        void handleSaveChanges();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
 
     onCleanup(() => {
       cancelled = true;
       unlistenVideo?.();
       unlistenCloud?.();
       window.removeEventListener("vermeil-settings-changed", onSettingsChanged);
+      window.removeEventListener("keydown", onKeyDown);
     });
   });
 
@@ -458,6 +504,7 @@ const Settings: Component = () => {
     try {
       await purgeCache();
       setCacheSize(0);
+      await Promise.all([refetchInstances(), loadFavorites()]);
     } catch (e) { console.error(e); }
     finally { setPurging(false); }
   };
@@ -533,99 +580,99 @@ const Settings: Component = () => {
     return `${gb.toFixed(gb < 10 ? 1 : 0).replace(/\.0$/, "")} GB`;
   };
 
-  let saveTimer: ReturnType<typeof setTimeout> | null = null;
-  let latestSettingsToSave: LauncherSettings | null = null;
-
-  const flushSave = async () => {
-    if (saveTimer) {
-      clearTimeout(saveTimer);
-      saveTimer = null;
+  const applyVisualPreview = (s: LauncherSettings, prev?: LauncherSettings | null) => {
+    if (!prev || s.theme !== prev.theme) {
+      applyTheme(s.theme);
     }
-    if (latestSettingsToSave) {
-      const toSave = latestSettingsToSave;
-      latestSettingsToSave = null;
-      try {
-        await saveSettings(toSave);
-        await applyRuntimeSettings(toSave);
-      } catch (e) {
-        console.error("Failed to save settings:", e);
-      }
+    if (!prev || s.download_toasts !== prev.download_toasts) {
+      setDownloadToastsEnabled(s.download_toasts);
+    }
+    if (!prev || s.auto_hide_dock !== prev.auto_hide_dock) {
+      setAutoHideDockSetting(s.auto_hide_dock);
+    }
+    if (!prev || s.pagination_position !== prev.pagination_position) {
+      setPaginationPosition((s.pagination_position || "bottom") as "bottom" | "left" | "right");
+    }
+    if (prev && s.window_size_preset !== prev.window_size_preset) {
+      setWindowPreset(s.window_size_preset ?? "1100x720");
     }
   };
 
+  // If user leaves Settings with unsaved previewed theme/dock edits, revert live preview
+  // so visible launcher state always matches what is actually persisted on disk.
   onCleanup(() => {
-    void flushSave();
+    const base = savedBaseline();
+    const cur = settings();
+    if (base && cur && JSON.stringify(cur) !== JSON.stringify(base)) {
+      applyVisualPreview(base, cur);
+    }
   });
+
+  const handleSaveChanges = async () => {
+    const current = settings();
+    const base = savedBaseline();
+    if (!current || savingChanges()) return;
+
+    const toSave: LauncherSettings = {
+      ...current,
+      curseforge_api_key: cfKeyDraft() !== null ? cfKeyDraft()!.trim() : current.curseforge_api_key,
+      modrinth_token: modrinthTokenDraft() !== null ? modrinthTokenDraft()!.trim() : current.modrinth_token,
+    };
+
+    setSavingChanges(true);
+    try {
+      await saveSettings(toSave);
+      setCfKeyDraft(null);
+      setModrinthTokenDraft(null);
+      mutate(toSave);
+      setSavedBaseline(structuredClone(toSave));
+      ignoreNextSettingsEvent = true;
+      await applyRuntimeSettings(toSave);
+
+      if (base && base.gc_preset !== toSave.gc_preset) {
+        window.dispatchEvent(new CustomEvent("vermeil-gc-preset-changed"));
+      }
+      showToast({
+        title: "Settings saved",
+        message: cloudConnected()
+          ? "Saved locally and syncing to Google Cloud."
+          : "Your preferences have been saved.",
+        type: "success",
+        autoCloseMs: 2600,
+      });
+    } catch (e) {
+      console.error("Failed to save settings:", e);
+      showToast({
+        title: "Save failed",
+        message: String(e),
+        type: "error",
+      });
+    } finally {
+      setSavingChanges(false);
+    }
+  };
+
+  const handleDiscardChanges = () => {
+    const base = savedBaseline();
+    const cur = settings();
+    if (!base) return;
+    const restored = structuredClone(base);
+    mutate(restored);
+    setDlDraft(null);
+    setWrDraft(null);
+    setSpeedDraft(null);
+    setCfKeyDraft(null);
+    setModrinthTokenDraft(null);
+    applyVisualPreview(restored, cur);
+  };
 
   const updateSetting = async <K extends keyof LauncherSettings>(key: K, value: LauncherSettings[K]) => {
     const current = settings();
     if (!current) return;
     const updated = { ...current, [key]: value };
-    // Optimistic: update the resource synchronously so the UI (toggles, sliders,
-    // dropdowns) reflects the change immediately and the next read-modify-write
-    // sees the latest state — no save→refetch round-trip to lag behind or clobber.
+    // Stage change locally in the draft; persisted atomically when user clicks Save Changes.
     mutate(updated);
-    if (key === "theme") {
-      applyTheme(value as string);
-    }
-    if (key === "download_toasts") {
-      setDownloadToastsEnabled(value as boolean);
-    }
-    if (key === "auto_hide_dock") {
-      setAutoHideDockSetting(value as boolean);
-    }
-    if (key === "pagination_position") {
-      setPaginationPosition(value as "bottom" | "left" | "right");
-    }
-    if (key === "window_size_preset") {
-      setWindowPreset(value as string);
-    }
-
-    const isSliderKey =
-      key === "video_settings" ||
-      key === "concurrent_downloads" ||
-      key === "concurrent_writes" ||
-      key === "download_speed_limit_mb";
-
-    latestSettingsToSave = updated;
-
-    if (isSliderKey) {
-      if (saveTimer) clearTimeout(saveTimer);
-      saveTimer = setTimeout(() => {
-        void flushSave();
-      }, 250);
-    } else {
-      try {
-        await flushSave();
-        // The per-instance Java-args editor pre-fills from the global GC preset.
-        // It lives on another screen, so fire after the save lands (not just the
-        // optimistic mutate) — it reads settings from disk and would otherwise
-        // race this write. The instance screen re-derives its args on this event.
-        if (key === "gc_preset") {
-          window.dispatchEvent(new CustomEvent("vermeil-gc-preset-changed"));
-        }
-      } catch (e) {
-        console.error("Failed to save setting:", e);
-        // Roll back on failure
-        mutate(current);
-        if (key === "theme") {
-          applyTheme(current.theme);
-        }
-        if (key === "download_toasts") {
-          setDownloadToastsEnabled(current.download_toasts);
-        }
-        if (key === "auto_hide_dock") {
-          setAutoHideDockSetting(current.auto_hide_dock);
-        }
-        if (key === "pagination_position") {
-          setPaginationPosition(current.pagination_position as "bottom" | "left" | "right");
-        }
-        if (key === "window_size_preset") {
-          setWindowPreset(current.window_size_preset ?? "1100x720");
-        }
-        await refetch();
-      }
-    }
+    applyVisualPreview(updated, current);
   };
 
   const [showRollbackConfirmModal, setShowRollbackConfirmModal] = createSignal(false);
@@ -827,20 +874,12 @@ const Settings: Component = () => {
 
   return (
     <div class="screen-enter settings-screen-container">
-      {/* Top Header Bar: Section Title */}
-      <div class="settings-top-bar">
-        <div class="settings-title-group">
-          <div class="section-label">Settings</div>
-          <span class="settings-subtitle">// GLOBAL CONFIGURATION & HARDWARE PROFILE</span>
-        </div>
-      </div>
-
-      {/* Top Tactile Shelf Deck (Horizontal Navigation on Left + Symmetrical Search on Right) */}
+      {/* Compact Top Navigation Bar (Segmented Tabs Left + Search Right) */}
       <nav class="settings-shelf" aria-label="Settings navigation">
-        <div class="settings-shelf-tabs">
+        <div class="segmented settings-shelf-tabs">
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "all" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "all" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("all"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconLayers />
@@ -848,7 +887,7 @@ const Settings: Component = () => {
           </button>
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "general" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "general" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("general"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconSettingsIcon />
@@ -856,7 +895,7 @@ const Settings: Component = () => {
           </button>
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "resources" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "resources" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("resources"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconCube />
@@ -864,7 +903,7 @@ const Settings: Component = () => {
           </button>
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "instances" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "instances" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("instances"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconMonitor />
@@ -872,7 +911,7 @@ const Settings: Component = () => {
           </button>
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "keybinds" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "keybinds" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("keybinds"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconBolt />
@@ -880,7 +919,7 @@ const Settings: Component = () => {
           </button>
           <button
             type="button"
-            class={`settings-shelf-btn ${tab() === "about" && !isSearching() ? "active" : ""}`}
+            class={`seg-btn ${tab() === "about" && !isSearching() ? "active" : ""}`}
             onClick={() => { setTab("about"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
           >
             <IconInfo />
@@ -903,7 +942,7 @@ const Settings: Component = () => {
           <Show when={search()}>
             <button
               type="button"
-              class="settings-search-clear tip-below"
+              class="settings-search-clear tip-below tip-right"
               onClick={() => setSearch("")}
               data-tip="Clear search"
               aria-label="Clear search"
@@ -977,11 +1016,6 @@ const Settings: Component = () => {
                         }}
                       </For>
                     </div>
-                  </div>
-
-                  <div class="card-section-footer">
-                    <span>THEME ENGINE: TACTILE DYNAMIC</span>
-                    <span>NO RESTART REQUIRED</span>
                   </div>
                 </div>
               </Show>
@@ -1078,11 +1112,6 @@ const Settings: Component = () => {
                       </Show>
                     </div>
                   </div>
-
-                  <div class="card-section-footer">
-                    <span>DOCK: {(settings()?.pagination_position || "bottom").toUpperCase()}</span>
-                    <span>ANIMATION: {settings()?.splash_screen ? "ON" : "OFF"}</span>
-                  </div>
                 </div>
               </Show>
 
@@ -1176,11 +1205,6 @@ const Settings: Component = () => {
                       </Show>
                     </div>
                   </div>
-
-                  <div class="card-section-footer">
-                    <span>CLIENT INTEGRATIONS</span>
-                    <span>ZERO TELEMETRY</span>
-                  </div>
                 </div>
               </Show>
 
@@ -1235,11 +1259,6 @@ const Settings: Component = () => {
                         </div>
                       </Show>
                     </div>
-                  </div>
-
-                  <div class="card-section-footer">
-                    <span>PROCESS LIFECYCLE</span>
-                    <span>STANDALONE LOGS</span>
                   </div>
                 </div>
               </Show>
@@ -1508,7 +1527,7 @@ const Settings: Component = () => {
                             />
                             <button
                               type="button"
-                              class="api-credential-eye-btn tip-below"
+                              class="api-credential-eye-btn tip-below tip-right"
                               data-tip={showCfKey() ? "Hide key" : "Show key"}
                               aria-label={showCfKey() ? "Hide key" : "Show key"}
                               disabled={isCfFeedback()}
@@ -1582,7 +1601,7 @@ const Settings: Component = () => {
                             />
                             <button
                               type="button"
-                              class="api-credential-eye-btn tip-below"
+                              class="api-credential-eye-btn tip-below tip-right"
                               data-tip={showModrinthToken() ? "Hide token" : "Show token"}
                               aria-label={showModrinthToken() ? "Hide token" : "Show token"}
                               disabled={isModrinthFeedback()}
@@ -1737,7 +1756,7 @@ const Settings: Component = () => {
                               </Show>
                               <div class="java-slot-actions">
                                 <button
-                                  class={`btn btn--sm tip-below tip-right ${installed() ? "btn--neutral" : "btn--primary"}`}
+                                  class={`btn btn--sm tip-below tip-left ${installed() ? "btn--neutral" : "btn--primary"}`}
                                   onClick={() => runInstall(major)}
                                   disabled={busy() !== null}
                                   data-tip={javaActionButtonTip(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, major, det()?.is_vermeil_managed)}
@@ -1767,7 +1786,7 @@ const Settings: Component = () => {
                                   return (
                                     <Show when={ownsCurrent}>
                                         <button
-                                          class="btn btn--sm btn--danger tip-right"
+                                          class="btn btn--sm btn--danger tip-below tip-right"
                                           onClick={() => runDelete(major)}
                                           disabled={busy() !== null}
                                           data-tip="Delete managed runtime"
@@ -2687,11 +2706,6 @@ const Settings: Component = () => {
                     </Show>
                   </div>
                 </div>
-
-                <div class="card-section-footer">
-                  <span>CHANNEL: {activeChannel().toUpperCase()}</span>
-                  <span>AUTO-UPDATE {settings()?.auto_update ? "ON" : "OFF"}</span>
-                </div>
               </div>
 
               {/* Card 2: Project, Community & Legal (bento-col-6) */}
@@ -2730,7 +2744,7 @@ const Settings: Component = () => {
                           <span class="setting-desc">Source code, issues, and discussions</span>
                         </div>
                         <div class="setting-control">
-                          <button class="btn btn--sm tip-right" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher")} data-tip="Open GitHub" aria-label="GitHub Repository">
+                          <button class="btn btn--sm btn--icon tip-right" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher")} data-tip="Open GitHub" aria-label="GitHub Repository">
                             <svg viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
                           </button>
                         </div>
@@ -2783,11 +2797,6 @@ const Settings: Component = () => {
                     </Show>
                   </div>
                 </div>
-
-                <div class="card-section-footer">
-                  <span>VERMEIL LAUNCHER</span>
-                  <span>ZERO TELEMETRY</span>
-                </div>
               </div>
             </div>
           </div>
@@ -2819,6 +2828,34 @@ const Settings: Component = () => {
         />
       </Show>
 
+      {/* Floating Unsaved Changes Save/Discard Bar */}
+      <Show when={hasUnsavedChanges()}>
+        <div class={`settings-save-bar ${isDockHidden() ? "dock-hidden" : ""}`}>
+          <div class="settings-save-bar-info">
+            <span class="settings-save-bar-dot" />
+            <span>You have unsaved changes</span>
+          </div>
+          <div class="settings-save-bar-actions">
+            <button
+              type="button"
+              class="btn btn--sm"
+              disabled={savingChanges()}
+              onClick={handleDiscardChanges}
+            >
+              Discard
+            </button>
+            <button
+              type="button"
+              class="btn btn--primary btn--sm"
+              disabled={savingChanges()}
+              onClick={handleSaveChanges}
+            >
+              {savingChanges() ? "Saving..." : "Save Changes"}
+            </button>
+          </div>
+        </div>
+      </Show>
+
       {/* Rollback confirmation modal */}
       <Show when={showRollbackConfirmModal()}>
         <div class="modal-overlay" onClick={() => setShowRollbackConfirmModal(false)}>
@@ -2843,7 +2880,7 @@ const Settings: Component = () => {
               <p>
                 You are currently running an experimental pre-release. Switching to the <strong>Stable</strong> channel will check for the latest verified production milestone and offer a safe rollback.
               </p>
-              <div style="background: var(--surface-sunken); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 12px 14px; font-size: 12px; color: var(--text); line-height: 1.5;">
+              <div style="background: var(--surface-sunken); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-sm); padding: 12px 14px; font-size: 12px; color: var(--text); line-height: 1.5;">
                 <strong style="color: var(--accent);">Data Safety:</strong> All your Minecraft instances, worlds, saves, screenshots, shaderpacks, and accounts will be completely preserved.
               </div>
             </div>

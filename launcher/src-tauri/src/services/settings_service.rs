@@ -4,6 +4,11 @@
 use crate::models::settings::LauncherSettings;
 use crate::util::paths;
 use std::fs;
+use tokio::sync::Mutex;
+
+/// Serializes all read-modify-write operations on `config.json` so concurrent
+/// user saves and background cloud sync tasks never clobber one another.
+static CONFIG_IO_LOCK: Mutex<()> = Mutex::const_new(());
 
 pub async fn load() -> Result<LauncherSettings, Box<dyn std::error::Error + Send + Sync>> {
     let config_path = paths::data_dir().join("config.json");
@@ -156,6 +161,11 @@ pub async fn load() -> Result<LauncherSettings, Box<dyn std::error::Error + Send
 }
 
 pub async fn save(settings: &LauncherSettings) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _guard = CONFIG_IO_LOCK.lock().await;
+    save_unlocked(settings)
+}
+
+fn save_unlocked(settings: &LauncherSettings) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let data_dir = paths::data_dir();
     fs::create_dir_all(&data_dir)?;
 
@@ -198,5 +208,41 @@ pub async fn save(settings: &LauncherSettings) -> Result<(), Box<dyn std::error:
     let backup_path = data_dir.join("config.json.bak");
     let _ = paths::atomic_write(&backup_path, json.as_bytes());
     Ok(())
+}
+
+/// Atomically updates ONLY cloud-backup metadata (`last_cloud_backup`) and
+/// monotonic playtime counters (`lifetime_play_seconds`, `last_active_at`) on
+/// the freshest `config.json` currently on disk.
+///
+/// Used after a background Drive upload finishes so that a slow upload NEVER
+/// overwrites user settings that were edited while the network request was in flight.
+pub async fn patch_cloud_backup_metadata(
+    last_cloud_backup: Option<String>,
+    min_lifetime_play_seconds: u64,
+    newer_last_active_at: Option<String>,
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    let _guard = CONFIG_IO_LOCK.lock().await;
+    let config_path = paths::data_dir().join("config.json");
+    let mut fresh = if let Ok(raw) = fs::read_to_string(&config_path) {
+        serde_json::from_str::<LauncherSettings>(&raw).unwrap_or_default()
+    } else {
+        LauncherSettings::default()
+    };
+
+    fresh.last_cloud_backup = last_cloud_backup;
+    if min_lifetime_play_seconds > fresh.lifetime_play_seconds {
+        fresh.lifetime_play_seconds = min_lifetime_play_seconds;
+    }
+    if let Some(ref incoming_last) = newer_last_active_at {
+        if fresh
+            .last_active_at
+            .as_ref()
+            .is_none_or(|cur| crate::services::google_cloud::is_timestamp_newer(incoming_last, cur))
+        {
+            fresh.last_active_at = Some(incoming_last.clone());
+        }
+    }
+
+    save_unlocked(&fresh)
 }
 

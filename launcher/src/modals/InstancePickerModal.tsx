@@ -168,7 +168,7 @@ const InstancePickerModal: Component = () => {
           <div class="modal-footer">
             <button
               type="button"
-              class="btn btn--secondary"
+              class="btn btn--subtle"
               onClick={closeInstancePickerModal}
             >
               Cancel

@@ -115,7 +115,7 @@ const KeybindCapture: Component<{
       <button
         ref={captureRef}
         type="button"
-        class={`keybind-capture tip-below ${capturing() ? "capturing" : ""}`}
+        class={`keybind-capture tip-below tip-right ${capturing() ? "capturing" : ""}`}
         onClick={startCapture}
         data-tip={capturing() ? "Escape to cancel" : "Click to bind"}
         aria-label={capturing() ? "Escape to cancel" : "Click to bind"}
@@ -128,7 +128,7 @@ const KeybindCapture: Component<{
       </button>
       <button
         type="button"
-        class="keybind-reset tip-right"
+        class="keybind-reset tip-below tip-right"
         onClick={handleReset}
         disabled={isDefault()}
         data-tip="Reset default"

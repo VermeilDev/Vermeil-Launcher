@@ -620,6 +620,8 @@ fn open_logs_popout(window: &tauri::WebviewWindow, target: &LogTarget) {
     .build()
     {
         Ok(logs_win) => {
+            let _ = logs_win.set_shadow(true);
+            crate::util::platform::apply_window_rounded_corners(&logs_win);
             // Reattach on close: when the user closes the logs window (native
             // close button, or via the Logs-tab "Bring logs back" button which
             // routes through close_logs_window), tell the main window so its

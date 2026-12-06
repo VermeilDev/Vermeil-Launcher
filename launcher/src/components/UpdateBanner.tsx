@@ -53,7 +53,7 @@ const UpdateBanner: Component = () => {
     if (updateDownloading()) {
       return `Downloading — ${Math.round(updateProgress() * 100)}%`;
     }
-    return `Vermeil ${updateAvailable()?.version} is available`;
+    return `Vermeil ${fmtVer(updateAvailable()?.version)} is available`;
   };
 
   return (

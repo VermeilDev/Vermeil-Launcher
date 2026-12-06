@@ -444,6 +444,13 @@ export const IconChevronDown: Component = () => (
   </svg>
 );
 
+// Chevron-up — Feather Icons (MIT). https://github.com/feathericons/feather
+export const IconChevronUp: Component = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+    <polyline points="18 15 12 9 6 15"/>
+  </svg>
+);
+
 // Chevron-left — Feather Icons (MIT). https://github.com/feathericons/feather
 // Replaces the `‹` glyph in `.page-nav-btn` and `.modpack-page-btn`.
 export const IconChevronLeft: Component = () => (

@@ -1021,8 +1021,14 @@ async fn perform_backup_with_context(
         }
     }
 
-    // Persist updated last_cloud_backup (and any merged monotonic playtime) locally
-    let _ = settings_service::save(&settings).await;
+    // Persist ONLY the updated backup timestamp & monotonic playtime onto fresh disk state
+    // so an in-flight upload never overwrites newer user settings saved during the upload.
+    let _ = settings_service::patch_cloud_backup_metadata(
+        Some(now_iso.clone()),
+        settings.lifetime_play_seconds,
+        settings.last_active_at.clone(),
+    )
+    .await;
 
     Ok(CloudBackupSummary {
         timestamp: now_iso,
@@ -1237,6 +1243,13 @@ pub fn emit_cloud_synced() {
 
 static SYNC_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
 static SYNC_PENDING: AtomicBool = AtomicBool::new(false);
+static LOCAL_SETTINGS_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Records that the user explicitly saved local settings, preventing an in-flight
+/// startup cloud restore from clobbering their freshly saved preferences.
+pub fn note_local_settings_saved() {
+    LOCAL_SETTINGS_GENERATION.fetch_add(1, Ordering::SeqCst);
+}
 
 /// Spawns a non-blocking, coalesced background task to synchronize launcher settings to Google Cloud
 /// if a Google Cloud account is currently connected.
@@ -1256,6 +1269,7 @@ pub fn sync_on_startup(app: tauri::AppHandle) {
     if !is_cloud_connected() {
         return;
     }
+    let gen_before = LOCAL_SETTINGS_GENERATION.load(Ordering::SeqCst);
     tauri::async_runtime::spawn(async move {
         let refresh_token = match read_refresh_token() {
             Ok(tok) => tok,
@@ -1275,13 +1289,19 @@ pub fn sync_on_startup(app: tauri::AppHandle) {
                 return;
             }
         };
+        // If the user already saved local settings before startup sync reached Drive,
+        // do NOT overwrite their fresh edits with the old cloud backup — upload instead.
+        if LOCAL_SETTINGS_GENERATION.load(Ordering::SeqCst) != gen_before {
+            tracing::info!("Skipping startup cloud restore because user already saved local settings");
+            let _ = perform_backup_with_context(&access_token, existing_backup, None).await;
+            return;
+        }
         if let Some(file_id) = existing_backup {
             if perform_restore_with_id(&access_token, Some(file_id), Some(&app)).await.is_ok() {
                 tracing::info!("Startup Google Cloud sync reconciled settings & play time");
             }
         } else {
             let _ = perform_backup_with_context(&access_token, None, None).await;
-            emit_cloud_synced();
         }
     });
 }
@@ -1320,7 +1340,6 @@ pub async fn sync_settings_background() {
             tracing::warn!("Background Google Cloud sync failed: {}", e);
         } else {
             tracing::info!("Settings automatically synced to Google Cloud in background");
-            emit_cloud_synced();
         }
         if !SYNC_PENDING.swap(false, Ordering::SeqCst) {
             break;

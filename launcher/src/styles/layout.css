@@ -10,8 +10,7 @@
  * never render anywhere now.
  */
 
-/* Generic tooltip (appears above element) — used by [data-tip] outside the dock.
-   Sharp corners with purple accent tag. */
+/* Generic tooltip (appears above element) — used by [data-tip] outside the dock. */
 [data-tip] { position: relative; }
 [data-tip]::after {
   content: attr(data-tip);
@@ -21,14 +20,13 @@
   transform: translateX(-50%) translateY(3px);
   background: var(--surface-panel);
   border: 1px solid var(--border-strong);
-  border-left: 2.5px solid var(--accent);
   color: var(--text);
   font-family: var(--font);
   font-size: 11px;
   font-weight: var(--fw-semibold);
   line-height: 1.35;
-  padding: 4px 9px 4px 8px;
-  border-radius: 0;
+  padding: 4px 9px;
+  border-radius: var(--radius-xs);
   white-space: normal;
   width: max-content;
   max-width: 280px;
@@ -38,17 +36,26 @@
   transition: opacity .12s ease, transform .12s cubic-bezier(0.2, 0, 0, 1);
   z-index: 200;
   box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
     0 4px 16px rgba(0, 0, 0, 0.65),
     0 1px 3px rgba(0, 0, 0, 0.4);
 }
 [data-tip=""]::after { display: none !important; }
 [data-tip]:active::after { display: none !important; }
-body:has(.modal-overlay) [data-tip]::after,
-body:has(.news-modal-overlay) [data-tip]::after {
+body:has(.modal-overlay) .main [data-tip]::after,
+body:has(.modal-overlay) .dock-container [data-tip]::after,
+body:has(.modal-overlay) .titlebar [data-tip]::after,
+body:has(.news-modal-overlay) .main [data-tip]::after,
+body:has(.news-modal-overlay) .dock-container [data-tip]::after,
+body:has(.news-modal-overlay) .titlebar [data-tip]::after {
   display: none !important;
 }
-body:has(.modal-overlay) [data-tip]:hover,
-body:has(.news-modal-overlay) [data-tip]:hover {
+body:has(.modal-overlay) .main [data-tip]:hover,
+body:has(.modal-overlay) .dock-container [data-tip]:hover,
+body:has(.modal-overlay) .titlebar [data-tip]:hover,
+body:has(.news-modal-overlay) .main [data-tip]:hover,
+body:has(.news-modal-overlay) .dock-container [data-tip]:hover,
+body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   z-index: auto !important;
 }
 [data-tip]:hover { z-index: 300; }
@@ -97,8 +104,11 @@ body:has(.news-modal-overlay) [data-tip]:hover {
    ensuring tooltips are never painted under subsequent sibling elements in the DOM. */
 :is(
   .card,
+  .cartridge,
   .card--mod,
   .card--inst,
+  .sw-tile,
+  .locker-card,
   .sym-sub-tile,
   .sym-hero-tile,
   .sym-actions,
@@ -111,7 +121,17 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   .setting-row,
   .settings-cell,
   .setting-control,
+  .settings-panel,
+  .settings-category,
+  .settings-search-wrap,
+  .cards-container,
+  .card-section-body,
   .card-gamemode-section,
+  .theme-card,
+  .theme-card-swatches,
+  .api-credential-card,
+  .api-credential-input-wrap,
+  .keybind-capture-row,
   .java-slot,
   .java-slot-actions,
   .mod-item,
@@ -126,9 +146,19 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   .library-meta-card,
   .theme-swatch,
   .log-toolbar,
-  .dl-item,
-  .dl-card,
-  .manual-dl-item
+  .dl-ledger,
+  .dl-row,
+  .setup-workbench,
+  .setup-band,
+  .setup-summary-card,
+  .setup-preview-cartridge,
+  .imp-loaded-file,
+  .imp-code-row,
+  .acct-profile-card,
+  .acct-cloud-panel,
+  .manual-dl-item,
+  .mem-budget-bar,
+  .mod-card-tags
 ):has([data-tip]:hover) {
   position: relative;
   z-index: 120 !important;
@@ -136,8 +166,7 @@ body:has(.news-modal-overlay) [data-tip]:hover {
 }
 
 /* Unmask and unclip badge tracks when hovering tooltips inside them */
-.inst-card-badges:has([data-tip]:hover),
-.dl-card-meta:has([data-tip]:hover) {
+.inst-card-badges:has([data-tip]:hover) {
   overflow: visible !important;
   mask-image: none !important;
   -webkit-mask-image: none !important;
@@ -152,36 +181,356 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   z-index: 110;
 }
 
-/* Main area — fills the window now that the sidebar is gone. The warm
-   radial vignette gives the app depth (a lit scene, not a flat fill). */
-.main { flex: 1; display: flex; flex-direction: column; overflow: hidden; background: var(--vignette); min-width: 0; }
+/* Main area — fills the window now that the sidebar is gone. */
+.main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--vignette);
+  min-width: 0;
+  position: relative;
+}
 
-/* Titlebar */
+/* Soft bottom vignette scrim so scrolled content dissolves cleanly behind the floating dock */
+.bottom-scrim {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 96px;
+  background: linear-gradient(
+    to top,
+    var(--surface-base) 0%,
+    color-mix(in srgb, var(--surface-base) 82%, transparent) 46%,
+    transparent 100%
+  );
+  pointer-events: none;
+  z-index: 20;
+  transition: opacity 0.22s ease;
+}
+.main:has(.content.dock-hidden) .bottom-scrim,
+.main:has(.home-screen) .bottom-scrim,
+.main:has(.skins-screen) .bottom-scrim,
+.main:has(.account-screen) .bottom-scrim,
+.main:has(.instance-screen--logs) .bottom-scrim {
+  opacity: 0;
+}
+
+/* Titlebar — Brand Left · Route Center · Utilities + Hover-Colored Window Controls Right */
 .titlebar {
-  height: 38px; background: var(--bg); border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; padding: 0 var(--space-4); gap: var(--space-3); flex-shrink: 0;
+  height: 42px;
+  padding: 0 10px 0 16px;
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  border-bottom: 1px solid var(--border);
+  background: color-mix(in srgb, var(--surface-base) 88%, transparent);
+  backdrop-filter: blur(14px);
+  position: relative;
+  z-index: 40;
+  flex-shrink: 0;
   cursor: default;
 }
-.win-btns { display: flex; gap: var(--space-2); }
-.win-btn {
-  width: 14px; height: 14px; border-radius: 0; border: none; cursor: pointer; flex-shrink: 0;
-  display: flex; align-items: center; justify-content: center; padding: 0;
-  background: transparent; color: transparent; transition: all .12s;
-}
-.win-btn svg { width: 10px; height: 10px; }
-.win-btn:hover { color: var(--text); }
-.win-close { background: var(--win-close); }
-.win-close:hover { background: var(--win-close-hover); color: var(--text); }
-.win-minimize { background: var(--win-minimize); }
-.win-minimize:hover { background: var(--win-minimize-hover); color: var(--text); }
-.win-maximize { background: var(--win-maximize); }
-.win-maximize:hover { background: var(--win-maximize-hover); color: var(--text); }
 
-.titlebar-title { font-size: 13px; font-weight: 500; color: var(--text); flex: 1; text-align: center; }
-.account-pill { display: flex; align-items: center; gap: var(--space-2); font-size: 12px; color: var(--muted); }
-.dot-green {
-  width: 8px; height: 8px; border-radius: 0; flex-shrink: 0;
+.tb-brand {
+  appearance: none;
+  background: transparent;
+  border: none;
+  padding: 2px 4px 2px 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  justify-self: start;
+  cursor: pointer;
+  color: var(--text);
+  font-family: var(--font);
+  transition: opacity 0.12s ease;
+}
+.tb-brand:hover { opacity: 0.9; }
+
+.tb-logo-img {
+  width: 20px;
+  height: 20px;
+  border-radius: var(--radius-xs);
+  object-fit: contain;
+  display: block;
+  flex-shrink: 0;
+}
+
+.tb-wordmark {
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--text);
+}
+
+.titlebar-title {
+  text-align: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.titlebar-right {
+  justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  position: relative;
+}
+
+.tb-status-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--radius-xs);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tb-status-tag--ok {
+  background: var(--success-soft);
+  color: var(--success);
+}
+.tb-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.tb-icon-btn {
+  appearance: none;
+  width: 30px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+.tb-icon-btn:hover,
+.tb-icon-btn.active {
+  background: var(--surface-raised);
+  border-color: var(--border);
+  color: var(--text);
+}
+.tb-icon-btn svg {
+  width: 15px;
+  height: 15px;
+}
+.tb-dl-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 2px;
   background: var(--accent);
+  display: none;
+}
+.tb-icon-btn.has-dl .tb-dl-dot {
+  display: block;
+}
+
+.tb-account-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  padding: 0 9px 0 4px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: var(--surface-panel);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.tb-account-btn:hover,
+.tb-account-btn.open {
+  background: var(--surface-raised);
+  border-color: var(--border-strong);
+}
+.tb-avatar {
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+.tb-account-name {
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tb-sync-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+.tb-sep {
+  width: 1px;
+  height: 16px;
+  background: var(--border-strong);
+  margin: 0 4px;
+}
+
+/* Right-Side Window Controls — 32x28px targets, muted icons that color on hover */
+.win-ctrls {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+.win-ctrl {
+  appearance: none;
+  width: 32px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-faint);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.13s ease, color 0.13s ease, border-color 0.13s ease, transform 0.08s ease;
+}
+.win-ctrl svg {
+  width: 13px;
+  height: 13px;
+  stroke-width: 2;
+}
+.win-ctrl:active {
+  transform: scale(0.94);
+}
+.win-ctrl--min:hover {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--warn);
+}
+.win-ctrl--max:hover {
+  background: var(--success-soft);
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  color: var(--success);
+}
+.win-ctrl--close:hover {
+  background: var(--danger-soft);
+  border-color: color-mix(in srgb, var(--danger) 42%, transparent);
+  color: #f26868;
+}
+.win-ctrl--close:active {
+  background: var(--danger);
+  color: #ffffff;
+}
+
+/* Account & Cloud Sync Popover */
+.tb-account-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+}
+.account-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  width: 296px;
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  box-shadow: var(--elev-float);
+  padding: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 180;
+  animation: accountPopIn 0.16s var(--ease-out);
+}
+@keyframes accountPopIn {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.account-popover-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.account-popover-avatar {
+  border-radius: 6px;
+  border: 1px solid var(--border-strong);
+  flex-shrink: 0;
+}
+.account-popover-id {
+  min-width: 0;
+  flex: 1;
+}
+.account-popover-name {
+  font-weight: 700;
+  font-size: 13.5px;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.account-popover-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+.pop-divider {
+  height: 1px;
+  background: var(--border);
+}
+.account-popover-sync {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.account-popover-sync-info {
+  min-width: 0;
+}
+.account-popover-sync-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+.account-popover-sync-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+.account-popover-actions {
+  display: flex;
+  gap: 6px;
+}
+.account-popover-actions .btn {
+  flex: 1;
+}
+
+.dot-green {
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  flex-shrink: 0;
+  background: var(--success);
 }
 
 /* Content area. The vertical scrollbar on the right edge shows in accent
@@ -216,12 +565,11 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   scroll-padding-bottom: 0;
 }
 
-/* The Skins screen is a full-height Character Studio — the floating dock
-   auto-hides to give the figurine stage and side panels full vertical space.
-   Flex column flow fills the exact remaining height without page-level scrollbars. */
-.content:has(.skins-screen) {
-  padding-top: var(--space-4);
-  padding-bottom: var(--space-4);
+/* The Skins screen is a full-bleed Open Locker Stage — zero padding so the
+   starfield and 3D stage fill the entire window seamlessly edge-to-edge. */
+.content:has(.skins-screen),
+.content:has(.account-screen) {
+  padding: 0;
   scroll-padding-bottom: 0;
   overflow: hidden;
   display: flex;
@@ -246,11 +594,37 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   scroll-padding-bottom: 0;
 }
 
+/* The Home screen is a full-viewport two-stage snap console (Launch Stage ↔ News Deck).
+   Zero outer padding so both stages fill 100% of the content viewport cleanly. */
+.content:has(.home-screen) {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  scroll-padding-bottom: 0;
+}
+.content.dock-hidden:has(.home-screen) {
+  padding-bottom: 0;
+}
+
 /* The Library screen uses flex column flow so the secondary bento deck (Screenshots + Hub)
    anchors cleanly to the bottom of the viewport on tall/widescreen displays without leaving empty space. */
 .content:has(.library-screen) {
   display: flex;
   flex-direction: column;
+}
+
+/* Custom Setup & Import Instance use a locked full-height flush-bottom workbench so
+   both columns terminate on the same baseline and Share Code mod lists scroll internally. */
+.content:has(.setup-screen) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+@media (max-width: 980px), (max-height: 620px) {
+  .content:has(.setup-screen) {
+    overflow-y: auto;
+  }
 }
 
 
@@ -350,7 +724,7 @@ body:has(.news-modal-overlay) [data-tip]:hover {
   align-items: center;
   gap: 5px;
   padding: 3px 8px;
-  border-radius: 0;
+  border-radius: var(--radius-xs);
   border: 1px solid var(--accent);
   background: var(--accent-soft);
   color: var(--accent);

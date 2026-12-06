@@ -141,7 +141,7 @@ const Toasts: Component = () => {
               </button>
             )}
             <button
-              class="toast-dismiss tip-right"
+              class="toast-dismiss tip-below tip-right"
               data-tip="Dismiss"
               aria-label="Dismiss notification"
               onClick={() => dismissToast(toast.id)}

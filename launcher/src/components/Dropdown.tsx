@@ -64,8 +64,18 @@ const Dropdown: Component<DropdownProps> = (props) => {
         setOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopImmediatePropagation();
+        setOpen(false);
+      }
+    };
     window.addEventListener("mousedown", handleClickOutside);
-    onCleanup(() => window.removeEventListener("mousedown", handleClickOutside));
+    window.addEventListener("keydown", handleKeyDown, true);
+    onCleanup(() => {
+      window.removeEventListener("mousedown", handleClickOutside);
+      window.removeEventListener("keydown", handleKeyDown, true);
+    });
   });
 
   return (

@@ -273,24 +273,46 @@ const LogsPopout: Component = () => {
       {/* Custom titlebar to match the launcher chrome (window is undecorated).
           Mirrors components/Titlebar.tsx controls; drag region fills the bar. */}
       <div class="titlebar" onMouseDown={() => appWindow.startDragging()}>
-        <div class="win-btns">
-          <button class="win-btn win-close" onClick={(e) => { e.stopPropagation(); appWindow.close(); }} onMouseDown={(e) => e.stopPropagation()}>
-            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <line x1="2.5" y1="2.5" x2="9.5" y2="9.5" /><line x1="9.5" y1="2.5" x2="2.5" y2="9.5" />
-            </svg>
-          </button>
-          <button class="win-btn win-minimize" onClick={(e) => { e.stopPropagation(); appWindow.minimize(); }} onMouseDown={(e) => e.stopPropagation()}>
-            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
-              <line x1="2.5" y1="6" x2="9.5" y2="6" />
-            </svg>
-          </button>
-          <button class="win-btn win-maximize" onClick={(e) => { e.stopPropagation(); appWindow.toggleMaximize(); }} onMouseDown={(e) => e.stopPropagation()}>
-            <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-              <rect x="2.5" y="2.5" width="7" height="7" rx="1" />
-            </svg>
-          </button>
-        </div>
+        <div class="titlebar-spacer" />
         <div class="titlebar-title">Logs{instanceName() ? ` — ${instanceName()}` : ""}</div>
+        <div class="titlebar-right">
+          <div class="win-ctrls" onMouseDown={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              class="win-ctrl win-ctrl--min tip-below tip-right"
+              data-tip="Minimize"
+              aria-label="Minimize"
+              onClick={(e) => { e.stopPropagation(); appWindow.minimize(); }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="win-ctrl win-ctrl--max tip-below tip-right"
+              data-tip="Maximize"
+              aria-label="Maximize"
+              onClick={(e) => { e.stopPropagation(); appWindow.toggleMaximize(); }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linejoin="round">
+                <rect x="5" y="5" width="14" height="14" rx="2" />
+              </svg>
+            </button>
+            <button
+              type="button"
+              class="win-ctrl win-ctrl--close tip-below tip-right"
+              data-tip="Close"
+              aria-label="Close"
+              onClick={(e) => { e.stopPropagation(); appWindow.close(); }}
+            >
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round">
+                <line x1="6" y1="6" x2="18" y2="18" />
+                <line x1="18" y1="6" x2="6" y2="18" />
+              </svg>
+            </button>
+          </div>
+        </div>
       </div>
 
       <div class="logs-popout-body">

@@ -8,6 +8,7 @@ import { saveQuickServer, removeQuickServer, QuickServerEntry } from "../ipc/com
 import { IconServer, IconTrash2 } from "../components/Icons";
 import { loaderLabel } from "../lib/loader";
 import TactileSwitch from "../components/TactileSwitch";
+import Dropdown from "../components/Dropdown";
 
 const [open, setOpen] = createSignal(false);
 
@@ -125,16 +126,23 @@ const ServerRoutingModal: Component = () => {
               when={quickServers().length > 0}
               fallback={
                 <div class="empty-state-notice">
-                  No servers currently saved in your Quick Join deck. Add a server IP using the bottom input in Dispatch Station.
+                  No servers currently saved in your Quick Join deck. Add a server IP using the bottom input in the Home Quick Join rail.
                 </div>
               }
             >
               <div class="server-routing-list">
                 <For each={quickServers()}>
-                  {(srv) => {
+                  {(srv, idx) => {
                     const ping = () => serverPings()[srv.address];
                     const isLinked = () => Boolean(srv.linked_instance_id);
                     const linkedInst = () => allInstances().find((i) => i.id === srv.linked_instance_id);
+                    const instanceOptions = () => [
+                      { value: "", label: "Prompt every time (Ask before launch)" },
+                      ...allInstances().map((inst) => ({
+                        value: inst.id,
+                        label: `${inst.name} (${loaderLabel(inst.loader.type)} ${inst.game_version})`,
+                      })),
+                    ];
 
                     return (
                       <div class="server-routing-card">
@@ -150,7 +158,7 @@ const ServerRoutingModal: Component = () => {
                               <div class="routing-server-address">
                                 {srv.address}
                                 <Show when={ping()?.ping_ms != null}>
-                                  {" "}· <span style="color: #34d399; font-weight: 600;">{ping()!.ping_ms}ms</span>
+                                  {" "}· <span style="color: var(--success); font-weight: 600;">{ping()!.ping_ms}ms</span>
                                 </Show>
                                 <Show when={formatServerVersion(ping()?.version_name || srv.last_ping_version, ping()?.motd || srv.last_ping_motd)}>
                                   {(ver) => ` · MC ${ver()}`}
@@ -174,23 +182,13 @@ const ServerRoutingModal: Component = () => {
                         <div class="routing-shelf">
                           <div class="routing-shelf-row">
                             <span class="routing-shelf-label">Launch Instance:</span>
-                            <select
-                              class="routing-select"
+                            <Dropdown
                               value={srv.linked_instance_id || ""}
-                              onChange={(e) => {
-                                const val = e.currentTarget.value;
-                                handleSetInstance(srv, val || null);
-                              }}
-                            >
-                              <option value="">Prompt every time (Ask before launch)</option>
-                              <For each={allInstances()}>
-                                {(inst) => (
-                                  <option value={inst.id} selected={srv.linked_instance_id === inst.id}>
-                                    {inst.name} ({loaderLabel(inst.loader.type)} {inst.game_version})
-                                  </option>
-                                )}
-                              </For>
-                            </select>
+                              options={instanceOptions()}
+                              onChange={(val) => handleSetInstance(srv, val || null)}
+                              width="260px"
+                              openUp={quickServers().length > 1 && idx() >= quickServers().length - 1}
+                            />
                           </div>
 
                           {/* Toggle row */}

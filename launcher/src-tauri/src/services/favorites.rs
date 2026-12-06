@@ -49,7 +49,7 @@ fn favorites_backup_path() -> PathBuf {
     paths::data_dir().join("favorites.json.bak")
 }
 
-pub async fn load_favorites() -> Result<Vec<FavoriteItem>, String> {
+async fn load_favorites_raw() -> Result<Vec<FavoriteItem>, String> {
     let path = favorites_path();
     if !path.exists() {
         let bak = favorites_backup_path();
@@ -91,6 +91,24 @@ pub async fn load_favorites() -> Result<Vec<FavoriteItem>, String> {
     }
 }
 
+pub async fn load_favorites() -> Result<Vec<FavoriteItem>, String> {
+    let mut items = load_favorites_raw().await?;
+    let mut healed = false;
+    for item in &mut items {
+        if icon_cache::sanitize_local_icon_path(&mut item.local_icon_path) {
+            healed = true;
+        }
+    }
+    if healed {
+        // Persist healed favorites once so purged cache paths never hit the asset protocol again
+        let _guard = FAVORITES_LOCK.lock().await;
+        if let Err(e) = save_favorites(&items).await {
+            tracing::debug!("Failed to persist sanitized favorites.json: {}", e);
+        }
+    }
+    Ok(items)
+}
+
 pub async fn save_favorites(items: &[FavoriteItem]) -> Result<(), String> {
     let file = FavoritesFile {
         version: 1,
@@ -120,7 +138,10 @@ pub async fn save_favorites(items: &[FavoriteItem]) -> Result<(), String> {
 /// If not present, caches its icon if available, adds it to the front, and returns Ok(true).
 pub async fn toggle_favorite(mut item: FavoriteItem) -> Result<bool, String> {
     let _guard = FAVORITES_LOCK.lock().await;
-    let mut items = load_favorites().await?;
+    let mut items = load_favorites_raw().await?;
+    for existing in &mut items {
+        icon_cache::sanitize_local_icon_path(&mut existing.local_icon_path);
+    }
 
     if let Some(pos) = items.iter().position(|i| i.id == item.id) {
         items.remove(pos);
@@ -149,7 +170,10 @@ pub async fn toggle_favorite(mut item: FavoriteItem) -> Result<bool, String> {
 
 pub async fn remove_favorite(id: &str) -> Result<bool, String> {
     let _guard = FAVORITES_LOCK.lock().await;
-    let mut items = load_favorites().await?;
+    let mut items = load_favorites_raw().await?;
+    for existing in &mut items {
+        icon_cache::sanitize_local_icon_path(&mut existing.local_icon_path);
+    }
     if let Some(pos) = items.iter().position(|i| i.id == id) {
         items.remove(pos);
         save_favorites(&items).await?;

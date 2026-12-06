@@ -269,7 +269,9 @@ const CustomCapeEditor: Component<Props> = (props) => {
 
     // Outline the front panel so it's clear which region is the visible face
     // vs the thin wrap edges around it.
-    ctx.strokeStyle = "rgba(139,92,246,0.9)"; // --accent
+    const themeAccent =
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8270f5";
+    ctx.strokeStyle = themeAccent;
     ctx.lineWidth = 2;
     ctx.strokeRect(FX * DISP, FY * DISP, PANEL.w * DISP, PANEL.h * DISP);
   };
@@ -539,7 +541,7 @@ const CustomCapeEditor: Component<Props> = (props) => {
   const onKeyDown = (e: KeyboardEvent) => {
     if (e.key !== "Escape") return;
     // If an inner popover (like the color picker) is open, let it handle Escape first
-    if (document.querySelector(".color-picker-panel")) return;
+    if (document.querySelector(".color-pop")) return;
     if (saving()) return;
     e.stopImmediatePropagation();
     e.preventDefault();

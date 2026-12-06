@@ -409,7 +409,7 @@ const BrowseModpacks: Component = () => {
               </button>
               <button
                 type="button"
-                class={`view-mode-btn tip-below ${viewMode() === "cassette" ? "active" : ""}`}
+                class={`view-mode-btn tip-below tip-right ${viewMode() === "cassette" ? "active" : ""}`}
                 onClick={() => setViewMode("cassette")}
                 data-tip="Compact view"
                 aria-label="Compact view"

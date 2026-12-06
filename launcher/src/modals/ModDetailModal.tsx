@@ -5,6 +5,7 @@ import { Component, For, Show, createEffect, createSignal, onCleanup } from "sol
 import { ContentVersion, ModHit, getCfModFiles, getModVersions, getProjectDetails } from "../ipc/commands";
 import { formatDownloads, formatSize, formatVersionRange } from "../lib/format";
 import {
+  IconAlertTriangle,
   IconBolt,
   IconClock,
   IconDownload,
@@ -457,15 +458,17 @@ const ModDetailModal: Component<Props> = (props) => {
                 {/* Warnings for currently selected version */}
                 <Show when={selectedVersionObj() && !selectedVersionObj()!.compatible}>
                   <div class="mod-version-warning">
+                    <span class="mod-version-warning-icon"><IconAlertTriangle /></span>
                     <span>
-                      ⚠️ This version does not target {props.loader} {props.gameVersion}. Installing it anyway may prevent Minecraft from launching.
+                      This version does not target {props.loader} {props.gameVersion}. Installing it anyway may prevent Minecraft from launching.
                     </span>
                   </div>
                 </Show>
                 <Show when={selectedVersionObj() && !selectedVersionObj()!.downloadable}>
                   <div class="mod-version-warning">
+                    <span class="mod-version-warning-icon"><IconAlertTriangle /></span>
                     <span>
-                      ⚠️ Direct download is disabled by the author. You will be prompted with CurseForge download instructions.
+                      Direct download is disabled by the author. You will be prompted with CurseForge download instructions.
                     </span>
                   </div>
                 </Show>
@@ -596,14 +599,14 @@ const ModDetailModal: Component<Props> = (props) => {
               <div class="mod-footer-actions">
                 <button
                   type="button"
-                  class="btn mod-footer-close-btn"
+                  class="btn btn--subtle"
                   onClick={props.onClose}
                 >
                   Close
                 </button>
                 <button
                   type="button"
-                  class={`btn ${isSelectedInstalled() ? "btn--secondary" : "btn--primary"}`}
+                  class={`btn ${isSelectedInstalled() ? "btn--neutral" : "btn--primary"}`}
                   disabled={
                     props.busy || !selectedVersionObj()
                   }

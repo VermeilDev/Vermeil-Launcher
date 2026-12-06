@@ -449,7 +449,7 @@ const ChangeLoaderModal: Component = () => {
     <>
       {/* 1. Warning Notice Box */}
       <div
-        style="padding: 12px 14px; background: rgba(245, 158, 11, 0.07); border: 1px solid rgba(245, 158, 11, 0.3); border-left: 3px solid var(--warn); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;"
+        style="padding: 12px 14px; background: var(--warn-soft); border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--border)); border-radius: var(--radius-md); display: flex; flex-direction: column; gap: 8px; box-sizing: border-box;"
       >
         <div style="display: flex; align-items: center; gap: 8px;">
           <div style="color: var(--warn); display: flex; align-items: center; width: 16px; height: 16px; flex-shrink: 0;">
@@ -473,21 +473,21 @@ const ChangeLoaderModal: Component = () => {
 
       {/* 2. Change Manifest */}
       <div
-        style="background: var(--surface-sunken, #0c0b12); border: 1px solid var(--border); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;"
+        style="background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 10px; box-sizing: border-box;"
       >
         <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted);">
           Change Manifest
         </div>
 
         {/* Transition Visual Plate */}
-        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid var(--border);">
+        <div style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid var(--border); border-radius: var(--radius-sm);">
           <div style="display: flex; flex-direction: column; gap: 3px; min-width: 0;">
             <span style="font-size: 9.5px; color: var(--muted); text-transform: uppercase; font-weight: 700; letter-spacing: 0.05em;">Current Runtime</span>
             <span style="font-size: 12.5px; font-weight: 700; color: var(--text); font-family: var(--font-mono); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
               {loaderLabel(inst()!.loader.type)} {inst()!.loader.version ? formatLoaderVersionDisplay(inst()!.loader.version, inst()!.loader.type) : "Default"}
             </span>
           </div>
-          <div style="color: var(--dim, #5c566f); display: flex; align-items: center; width: 16px; height: 16px; flex-shrink: 0;">
+          <div style="color: var(--text-faint); display: flex; align-items: center; width: 16px; height: 16px; flex-shrink: 0;">
             <IconArrowRight />
           </div>
           <div style="display: flex; flex-direction: column; gap: 3px; align-items: flex-end; min-width: 0;">
@@ -505,17 +505,17 @@ const ChangeLoaderModal: Component = () => {
               Installed Mods Impact ({activeModCount()} active)
             </span>
             <Show when={activeModCount() === 0}>
-              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--success); background: rgba(16,185,129,0.15); padding: 1px 5px; border: 1px solid rgba(16,185,129,0.3);">Clean</span>
+              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--success); background: var(--success-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs);">Clean</span>
             </Show>
             <Show when={activeModCount() > 0 && isSameLoader() && !isSameVersion()}>
-              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); padding: 1px 5px; border: 1px solid rgba(139,92,246,0.3);">Preserved</span>
+              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-xs);">Preserved</span>
             </Show>
             <Show when={activeModCount() > 0 && isVanillaToModded()}>
-              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--success); background: rgba(16,185,129,0.15); padding: 1px 5px; border: 1px solid rgba(16,185,129,0.3);">Mod Support Active</span>
+              <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--success); background: var(--success-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs);">Mod Support Active</span>
             </Show>
             <Show when={activeModCount() > 0 && isModdedToVanilla()}>
-              <Show when={disableMods()} fallback={<span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--danger); background: rgba(239,68,68,0.15); padding: 1px 5px; border: 1px solid rgba(239,68,68,0.3);">Ignored</span>}>
-                <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--warn); background: rgba(245,158,11,0.15); padding: 1px 5px; border: 1px solid rgba(245,158,11,0.3);">Disabling</span>
+              <Show when={disableMods()} fallback={<span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--danger); background: var(--danger-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius-xs);">Ignored</span>}>
+                <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--warn); background: var(--warn-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--radius-xs);">Disabling</span>
               </Show>
             </Show>
             <Show when={activeModCount() > 0 && !isSameLoader() && selectedLoader() !== "vanilla" && inst()!.loader.type !== "vanilla"}>
@@ -523,13 +523,13 @@ const ChangeLoaderModal: Component = () => {
                 when={autoConvertMods()}
                 fallback={
                   disableMods() ? (
-                    <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--warn); background: rgba(245,158,11,0.15); padding: 1px 5px; border: 1px solid rgba(245,158,11,0.3);">Disabling All</span>
+                    <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--warn); background: var(--warn-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--radius-xs);">Disabling All</span>
                   ) : (
-                    <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--danger); background: rgba(239,68,68,0.15); padding: 1px 5px; border: 1px solid rgba(239,68,68,0.3);">High Risk</span>
+                    <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--danger); background: var(--danger-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius-xs);">High Risk</span>
                   )
                 }
               >
-                <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--accent); background: color-mix(in srgb, var(--accent) 15%, transparent); padding: 1px 5px; border: 1px solid rgba(139,92,246,0.3);">Auto-Converting</span>
+                <span style="font-size: 9px; font-weight: 800; font-family: var(--font-mono); text-transform: uppercase; color: var(--accent); background: var(--accent-soft); padding: 1px 6px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-xs);">Auto-Converting</span>
               </Show>
             </Show>
           </div>
@@ -561,7 +561,7 @@ const ChangeLoaderModal: Component = () => {
 
         {/* Live conversion progress bar if in-progress */}
         <Show when={changing() && conversionProgress()}>
-          <div style="padding: 8px 10px; background: var(--surface-panel); border: 1px solid var(--border); display: flex; flex-direction: column; gap: 6px;">
+          <div style="padding: 8px 10px; background: var(--surface-panel); border: 1px solid var(--border); border-radius: var(--radius-sm); display: flex; flex-direction: column; gap: 6px;">
             <div style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
               <span style="font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                 {conversionProgress()!.mod_title}
@@ -570,7 +570,7 @@ const ChangeLoaderModal: Component = () => {
                 {conversionProgress()!.status}
               </span>
             </div>
-            <div style="width: 100%; height: 4px; background: var(--surface-sunken); overflow: hidden;">
+            <div style="width: 100%; height: 4px; background: var(--surface-sunken); border-radius: var(--radius-xs); overflow: hidden;">
               <div
                 style={`height: 100%; background: var(--accent); transition: width 0.2s; width: ${
                   conversionProgress()!.total > 0
@@ -731,7 +731,7 @@ const ChangeLoaderModal: Component = () => {
                                 <Show when={!compatible()}>
                                   <span
                                     class="loader-card-tag"
-                                    style="background: rgba(239,68,68,0.2); color: var(--danger); font-size: 8.5px; font-weight: 700; text-transform: uppercase; padding: 1px 4px; border: 1px solid rgba(239,68,68,0.3);"
+                                    style="background: var(--danger-soft); color: var(--danger); font-size: 8.5px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius-xs);"
                                   >
                                     Unsupported
                                   </span>
@@ -740,7 +740,7 @@ const ChangeLoaderModal: Component = () => {
                             >
                               <span
                                 class="loader-card-tag"
-                                style="background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); font-size: 8.5px; font-weight: 700; text-transform: uppercase; padding: 1px 4px; border: 1px solid rgba(139,92,246,0.3);"
+                                style="background: var(--accent-soft); color: var(--accent); font-size: 8.5px; font-weight: 700; text-transform: uppercase; padding: 1px 5px; border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-xs);"
                               >
                                 Current
                               </span>
@@ -766,7 +766,7 @@ const ChangeLoaderModal: Component = () => {
               fallback={
                 <div
                   class="setting-row"
-                  style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid var(--border); border-left: 3px solid var(--success); min-height: 58px; box-sizing: border-box;"
+                  style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid color-mix(in srgb, var(--success) 45%, var(--border)); border-radius: var(--radius-md); min-height: 58px; box-sizing: border-box;"
                 >
                   <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
                     <span style="font-size: 12.5px; font-weight: 700; color: var(--text);">
@@ -776,7 +776,7 @@ const ChangeLoaderModal: Component = () => {
                       Standard unmodified Minecraft {inst()?.game_version} execution environment
                     </span>
                   </div>
-                  <div style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: rgba(34,197,94,0.1); border: 1px solid rgba(34,197,94,0.3); color: var(--success); font-size: 10.5px; font-weight: 700; text-transform: uppercase; font-family: var(--font-mono);">
+                  <div style="display: flex; align-items: center; gap: 6px; padding: 4px 8px; background: var(--success-soft); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs); color: var(--success); font-size: 10.5px; font-weight: 700; text-transform: uppercase; font-family: var(--font-mono);">
                     DEFAULT
                   </div>
                 </div>
@@ -784,7 +784,7 @@ const ChangeLoaderModal: Component = () => {
             >
               <div
                 class="setting-row"
-                style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid var(--border); border-left: 3px solid var(--accent); min-height: 58px; box-sizing: border-box;"
+                style="display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; background: var(--surface-panel); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-md); min-height: 58px; box-sizing: border-box;"
               >
                 <div style="flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px;">
                   <span style="font-size: 12.5px; font-weight: 700; color: var(--text);">
@@ -813,11 +813,11 @@ const ChangeLoaderModal: Component = () => {
                   <Show when={versionDropOpen() && availableLoaderVersions().length > 0}>
                     <div
                       class="custom-select-panel"
-                      style="position: absolute; right: 0; top: calc(100% + 4px); width: 250px; max-height: 220px; display: flex; flex-direction: column; background: var(--surface-panel); border: 1px solid var(--border-strong); box-shadow: 0 12px 32px rgba(0,0,0,0.8); z-index: 200; border-radius: 0;"
+                      style="position: absolute; right: 0; top: calc(100% + 4px); width: 250px; max-height: 220px; display: flex; flex-direction: column; background: var(--surface-panel); border: 1px solid var(--border-strong); box-shadow: var(--elev-float); z-index: 200; border-radius: var(--radius-md); overflow: hidden;"
                       onClick={(e) => e.stopPropagation()}
                     >
                       {/* Search Input Header */}
-                      <div style="padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface-sunken, #0c0b12); display: flex; align-items: center; gap: 6px;">
+                      <div style="padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--surface-sunken); display: flex; align-items: center; gap: 6px;">
                         <div style="color: var(--muted); display: flex; align-items: center; width: 14px; height: 14px;"><IconSearch /></div>
                         <input
                           type="text"
@@ -867,7 +867,7 @@ const ChangeLoaderModal: Component = () => {
                               >
                                 <span>{formatLoaderVersionDisplay(v.version)}</span>
                                 <Show when={v.stable}>
-                                  <span style="font-size: 8.5px; padding: 1px 4px; background: rgba(16,185,129,0.15); color: var(--success); text-transform: uppercase; border: 1px solid rgba(16,185,129,0.3); font-family: var(--font-sans); font-weight: 700;">
+                                  <span style="font-size: 8.5px; padding: 1px 5px; background: var(--success-soft); color: var(--success); text-transform: uppercase; border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs); font-family: var(--font); font-weight: 700;">
                                     stable
                                   </span>
                                 </Show>
@@ -884,28 +884,28 @@ const ChangeLoaderModal: Component = () => {
 
             {/* 3. Safeguards & Impact Well (Height-Stable) */}
             <div
-              style={`min-height: 84px; padding: 10px 14px; border: 1px solid var(--border); display: flex; flex-direction: column; justify-content: center; gap: 6px; box-sizing: border-box; transition: background 0.15s, border-color 0.15s; ${
+              style={`min-height: 84px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); display: flex; flex-direction: column; justify-content: center; gap: 6px; box-sizing: border-box; transition: background 0.15s, border-color 0.15s; ${
                 isNoChange()
-                  ? "border-left: 3px solid var(--dim, #5c566f); background: var(--surface-panel);"
+                  ? "border-color: var(--border); background: var(--surface-panel);"
                   : isSameLoader() && !isSameVersion()
-                  ? "border-left: 3px solid var(--accent); background: color-mix(in srgb, var(--accent) 6%, var(--surface-panel));"
+                  ? "border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--surface-panel));"
                   : isVanillaToModded()
-                  ? "border-left: 3px solid var(--success); background: rgba(16, 185, 129, 0.05);"
+                  ? "border-color: color-mix(in srgb, var(--success) 45%, var(--border)); background: var(--success-soft);"
                   : isFabricQuiltCross()
-                  ? "border-left: 3px solid #8b5cf6; background: rgba(139, 92, 246, 0.06);"
+                  ? "border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); background: color-mix(in srgb, var(--accent) 6%, var(--surface-panel));"
                   : isModdedToVanilla() && activeModCount() === 0
-                  ? "border-left: 3px solid var(--success); background: rgba(16, 185, 129, 0.05);"
+                  ? "border-color: color-mix(in srgb, var(--success) 45%, var(--border)); background: var(--success-soft);"
                   : isModdedToVanilla() && activeModCount() > 0
-                  ? "border-left: 3px solid var(--warn); background: rgba(245, 158, 11, 0.06);"
+                  ? "border-color: color-mix(in srgb, var(--warn) 45%, var(--border)); background: var(--warn-soft);"
                   : isIncompatibleCross() && activeModCount() === 0
-                  ? "border-left: 3px solid var(--success); background: rgba(16, 185, 129, 0.05);"
-                  : "border-left: 3px solid var(--danger); background: rgba(239, 68, 68, 0.06);"
+                  ? "border-color: color-mix(in srgb, var(--success) 45%, var(--border)); background: var(--success-soft);"
+                  : "border-color: color-mix(in srgb, var(--danger) 45%, var(--border)); background: var(--danger-soft);"
               }`}
             >
               {/* Scenario 1: Same loader and version (No changes) */}
               <Show when={isNoChange()}>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: var(--surface-sunken, #0c0b12); color: var(--muted); border: 1px solid var(--border);">
+                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--surface-sunken); color: var(--muted); border: 1px solid var(--border); border-radius: var(--radius-xs);">
                     NO CHANGES
                   </span>
                   <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -920,7 +920,7 @@ const ChangeLoaderModal: Component = () => {
               {/* Scenario 2: Same loader, changing version */}
               <Show when={isSameLoader() && !isSameVersion()}>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: color-mix(in srgb, var(--accent) 20%, transparent); color: var(--accent); border: 1px solid rgba(139,92,246,0.3);">
+                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-xs);">
                     RUNTIME UPDATE
                   </span>
                   <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -935,7 +935,7 @@ const ChangeLoaderModal: Component = () => {
               {/* Scenario 3: Vanilla -> Modded */}
               <Show when={isVanillaToModded()}>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.3);">
+                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--success-soft); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs);">
                     ENABLING MODS
                   </span>
                   <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -954,7 +954,7 @@ const ChangeLoaderModal: Component = () => {
                   fallback={
                     <>
                       <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.3);">
+                        <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--success-soft); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs);">
                           SAFE SWITCH
                         </span>
                         <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -968,7 +968,7 @@ const ChangeLoaderModal: Component = () => {
                   }
                 >
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(245,158,11,0.15); color: var(--warn); border: 1px solid rgba(245,158,11,0.3);">
+                    <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--warn-soft); color: var(--warn); border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent); border-radius: var(--radius-xs);">
                       VANILLA RUNTIME
                     </span>
                     <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -979,7 +979,7 @@ const ChangeLoaderModal: Component = () => {
                     You have <strong style="color:var(--text);">{activeModCount()} active mod{activeModCount() === 1 ? "" : "s"}</strong>. Vanilla Minecraft will ignore them and cannot load modded content.
                   </div>
                   <div
-                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
+                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
                     onClick={() => setDisableMods(!disableMods())}
                   >
                     <span style="font-size: 11.5px; font-weight: 600; color: var(--text);">
@@ -997,7 +997,7 @@ const ChangeLoaderModal: Component = () => {
               {/* Scenario 5: Fabric <-> Quilt */}
               <Show when={isFabricQuiltCross()}>
                 <div style="display: flex; align-items: center; gap: 8px;">
-                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(139,92,246,0.15); color: #a78bfa; border: 1px solid rgba(139,92,246,0.3);">
+                  <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--accent-soft); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent); border-radius: var(--radius-xs);">
                     CROSS COMPATIBLE
                   </span>
                   <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -1009,7 +1009,7 @@ const ChangeLoaderModal: Component = () => {
                 </div>
                 <Show when={activeModCount() > 0}>
                   <div
-                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
+                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
                     onClick={() => setAutoConvertMods(!autoConvertMods())}
                   >
                     <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
@@ -1036,7 +1036,7 @@ const ChangeLoaderModal: Component = () => {
                   fallback={
                     <>
                       <div style="display: flex; align-items: center; gap: 8px;">
-                        <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(16,185,129,0.15); color: var(--success); border: 1px solid rgba(16,185,129,0.3);">
+                        <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--success-soft); color: var(--success); border: 1px solid color-mix(in srgb, var(--success) 35%, transparent); border-radius: var(--radius-xs);">
                           SAFE SWITCH
                         </span>
                         <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -1050,7 +1050,7 @@ const ChangeLoaderModal: Component = () => {
                   }
                 >
                   <div style="display: flex; align-items: center; gap: 8px;">
-                    <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 5px; background: rgba(239,68,68,0.15); color: var(--danger); border: 1px solid rgba(239,68,68,0.3);">
+                    <span style="font-size: 9px; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; padding: 2px 6px; background: var(--danger-soft); color: var(--danger); border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent); border-radius: var(--radius-xs);">
                       ARCHITECTURE MISMATCH
                     </span>
                     <span style="font-size: 12px; font-weight: 700; color: var(--text);">
@@ -1061,7 +1061,7 @@ const ChangeLoaderModal: Component = () => {
                     You have <strong style="color:var(--text);">{activeModCount()} active mod{activeModCount() === 1 ? "" : "s"}</strong> built for {loaderLabel(inst()!.loader.type)}. They cannot run on {loaderLabel(selectedLoader())} and will crash on launch.
                   </div>
                   <div
-                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
+                    style="margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
                     onClick={() => setAutoConvertMods(!autoConvertMods())}
                   >
                     <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
@@ -1080,7 +1080,7 @@ const ChangeLoaderModal: Component = () => {
                   </div>
                   <Show when={!autoConvertMods()}>
                     <div
-                      style="margin-top: 4px; padding-top: 6px; border-top: 1px solid rgba(255,255,255,0.08); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
+                      style="margin-top: 4px; padding-top: 6px; border-top: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; user-select: none;"
                       onClick={() => setDisableMods(!disableMods())}
                     >
                       <span style="font-size: 11.5px; font-weight: 600; color: var(--text);">
@@ -1098,7 +1098,7 @@ const ChangeLoaderModal: Component = () => {
 
               {/* In-progress live conversion indicator */}
               <Show when={changing() && conversionProgress()}>
-                <div style="margin-top: 4px; padding: 6px 10px; background: rgba(0,0,0,0.3); border: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+                <div style="margin-top: 4px; padding: 6px 10px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm); display: flex; align-items: center; justify-content: space-between; gap: 8px;">
                   <div style="display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
                     <span style="font-size: 11px; font-weight: 600; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;">
                       {conversionProgress()!.mod_title}
@@ -1125,13 +1125,13 @@ const ChangeLoaderModal: Component = () => {
               <div style="font-size: 11px; color: var(--muted); font-family: var(--font-mono); display: flex; align-items: center; gap: 6px;">
                 <Show
                   when={!isNoChange()}
-                  fallback={<span style="color: var(--dim, #5c566f);">No modifications pending</span>}
+                  fallback={<span style="color: var(--text-faint);">No modifications pending</span>}
                 >
                   <span>
                     {loaderLabel(inst()!.loader.type)}
                     {inst()!.loader.type !== "vanilla" && inst()!.loader.version ? ` ${formatLoaderVersionDisplay(inst()!.loader.version!, inst()!.loader.type)}` : ""}
                   </span>
-                  <span style="color: var(--dim, #5c566f); display: flex; align-items: center;"><IconArrowRight /></span>
+                  <span style="color: var(--text-faint); display: flex; align-items: center;"><IconArrowRight /></span>
                   <span style="color: var(--accent); font-weight: 600;">
                     {loaderLabel(selectedLoader())}
                     {selectedLoader() !== "vanilla" && selectedVersion() ? ` ${formatLoaderVersionDisplay(selectedVersion()!, selectedLoader())}` : ""}

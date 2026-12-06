@@ -32,7 +32,7 @@ const NoAccountModal: Component<{ open: boolean; onClose: () => void }> = (props
             <div style="font-size: 13px; color: var(--text); line-height: 1.5;">
               You need an active Minecraft account before launching the game.
             </div>
-            <div style="background: var(--surface-sunken); border: 1px solid var(--border); border-left: 3px solid var(--accent); padding: 12px 14px; font-size: 12px; color: var(--text-muted); line-height: 1.5; display: flex; gap: 10px; align-items: flex-start;">
+            <div style="background: var(--surface-sunken); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border)); border-radius: var(--radius-md); padding: 12px 14px; font-size: 12px; color: var(--text-muted); line-height: 1.5; display: flex; gap: 10px; align-items: flex-start;">
               <span style="color: var(--accent); margin-top: 1px; flex-shrink: 0;"><IconUser /></span>
               <div>
                 Sign in with your official <strong style="color: var(--text);">Microsoft</strong> account to verify your Minecraft: Java Edition license and launch the game.

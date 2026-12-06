@@ -239,7 +239,7 @@ export const ModpackDetailModal: Component<ModpackDetailModalProps> = (props) =>
                   </div>
                   <div class="modpack-detail-stat">
                     <Show
-                      when={props.source === "curseforge"}
+                      when={effectiveSource() === "curseforge"}
                       fallback={
                         <>
                           <span class="modpack-detail-stat-label">
@@ -453,7 +453,7 @@ export const ModpackDetailModal: Component<ModpackDetailModalProps> = (props) =>
                 <div class="modpack-footer-actions">
                   <button
                     type="button"
-                    class="btn modpack-footer-close-btn"
+                    class="btn btn--subtle"
                     onClick={props.onClose}
                   >
                     Close

@@ -176,6 +176,33 @@ pub fn update_windows_estimated_size() {
     }
 }
 
+/// Request native Windows 11 rounded corners (`DWMWCP_ROUND`) on a frameless
+/// top-level window. Windows 11 automatically squares the corners again when
+/// maximized, and this is a safe no-op on Windows 10 and Linux.
+pub fn apply_window_rounded_corners(window: &tauri::WebviewWindow) {
+    #[cfg(windows)]
+    {
+        use windows_sys::Win32::Graphics::Dwm::{
+            DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
+        };
+        if let Ok(hwnd) = window.hwnd() {
+            let pref: u32 = DWMWCP_ROUND as u32;
+            unsafe {
+                let _ = DwmSetWindowAttribute(
+                    hwnd.0 as _,
+                    DWMWA_WINDOW_CORNER_PREFERENCE as u32,
+                    &pref as *const _ as *const _,
+                    std::mem::size_of::<u32>() as u32,
+                );
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = window;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

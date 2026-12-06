@@ -265,14 +265,15 @@ const CrashReportModal: Component = () => {
   // Keyboard escape handler
   const handleKey = (e: KeyboardEvent) => {
     if (e.key === "Escape" && open()) {
+      e.stopImmediatePropagation();
       close();
     }
   };
 
   createEffect(() => {
     if (open()) {
-      window.addEventListener("keydown", handleKey);
-      onCleanup(() => window.removeEventListener("keydown", handleKey));
+      window.addEventListener("keydown", handleKey, true);
+      onCleanup(() => window.removeEventListener("keydown", handleKey, true));
     }
   });
 
@@ -347,7 +348,7 @@ const CrashReportModal: Component = () => {
                   </div>
                   <div style="font-size: 11px; color: var(--text-faint); display: flex; align-items: center; gap: 6px;">
                     <IconCheck />
-                    <span>Diagnostics: Offline</span>
+                    <span>Analyzed locally</span>
                   </div>
                 </div>
               </div>
@@ -371,7 +372,7 @@ const CrashReportModal: Component = () => {
                     <IconBolt />
                     <span>Jump to Cause</span>
                   </button>
-                  <button type="button" class="btn btn--primary btn--sm" onClick={copyFullReport} data-tip="Copy entire raw crash report">
+                  <button type="button" class="btn btn--primary btn--sm" onClick={copyFullReport}>
                     <IconClipboard />
                     <span>Copy Full Report</span>
                   </button>

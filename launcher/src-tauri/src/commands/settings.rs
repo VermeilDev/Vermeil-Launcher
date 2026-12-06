@@ -18,6 +18,7 @@ pub async fn save_settings(app: tauri::AppHandle, settings: LauncherSettings) ->
     settings_service::save(&settings)
         .await
         .map_err(|e| e.to_string())?;
+    crate::services::google_cloud::note_local_settings_saved();
 
     if crate::services::google_cloud::is_cloud_connected() {
         crate::services::google_cloud::set_app_handle(app);
@@ -153,8 +154,9 @@ pub async fn purge_cache() -> Result<u64, String> {
     }
 
     tracing::info!("Purged launcher cache: freed {} bytes", freed);
-    // Sanitize all instances so any ghost local_icon_paths in the purged cache are healed immediately
+    // Sanitize all instances and favorites so ghost local_icon_paths in the purged cache are healed immediately
     let _ = crate::services::instance_service::list_all().await;
+    let _ = crate::services::favorites::load_favorites().await;
     crate::util::platform::update_windows_estimated_size();
     Ok(freed)
 }

@@ -54,16 +54,8 @@ fn sanitize_instance_json(instance: &mut Instance, meta_path: &std::path::Path) 
 
     let mods_dir = instance_dir.join(".minecraft").join("mods");
     for m in &mut instance.mods {
-        if let Some(ref path) = m.local_icon_path {
-            if path.starts_with("data:")
-                || (!path.starts_with("http://")
-                    && !path.starts_with("https://")
-                    && !path.starts_with("asset:")
-                    && !std::path::Path::new(path).exists())
-            {
-                m.local_icon_path = None;
-                modified = true;
-            }
+        if crate::services::icon_cache::sanitize_local_icon_path(&mut m.local_icon_path) {
+            modified = true;
         }
 
         // If an entry has a purely numeric project_id (CurseForge database integer),

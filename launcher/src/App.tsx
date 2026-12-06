@@ -1157,6 +1157,7 @@ const App: Component = () => {
           <Show when={activeScreen() === "create-modpack"}><BrowseModpacks /></Show>
           <Show when={activeScreen() === "create-import"}><ImportInstance /></Show>
         </div>
+        <div class="bottom-scrim" />
         <FloatingDock />
       </div>
       <NoAccountModal open={showNoAccountModal()} onClose={() => setShowNoAccountModal(false)} />

@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Component, createSignal, Show } from "solid-js";
+import { IconChevronLeft, IconChevronRight } from "./Icons";
 
 const PageSlider: Component<{
   currentPage: number;
@@ -38,7 +39,7 @@ const PageSlider: Component<{
 
   return (
     <div class="page-nav">
-      <button class="page-nav-btn" onClick={goLeft} disabled={props.currentPage <= 1}>‹</button>
+      <button type="button" class="page-nav-btn" aria-label="Previous page" onClick={goLeft} disabled={props.currentPage <= 1}><IconChevronLeft /></button>
       <Show when={!editing()} fallback={
         <input
           class="page-num-input"
@@ -51,7 +52,7 @@ const PageSlider: Component<{
       }>
         <span class="page-num" data-tip="Go to page" onDblClick={startEdit}>{props.currentPage} / {props.totalPages}</span>
       </Show>
-      <button class="page-nav-btn" onClick={goRight} disabled={props.currentPage >= props.totalPages}>›</button>
+      <button type="button" class="page-nav-btn" aria-label="Next page" onClick={goRight} disabled={props.currentPage >= props.totalPages}><IconChevronRight /></button>
     </div>
   );
 };

@@ -2594,7 +2594,7 @@ const InstanceMods: Component = () => {
             </div>
             <div class="card-section-body">
               <div class="setting-row full" style="flex-direction:column;align-items:stretch;gap:8px">
-                <div class="java-args-panel" style="border-radius:0;box-shadow:var(--btn-depth)">
+                <div class="java-args-panel">
                   <div class="java-args-panel-header" style="display:flex;align-items:center;gap:8px">
                     <span>JVM flags (one per line · space = new line)</span>
                     <span style="margin-left:auto;display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-weight:500;font-size:var(--fs-2xs);color:var(--muted)">
@@ -2894,7 +2894,7 @@ const InstanceMods: Component = () => {
                     </button>
                     <button
                       type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "compact" ? "active" : ""}`}
+                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
                       onClick={() => setViewMode("compact")}
                       data-tip="Compact view"
                       aria-label="Compact view"
@@ -2936,7 +2936,7 @@ const InstanceMods: Component = () => {
                     </button>
                     <button
                       type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "compact" ? "active" : ""}`}
+                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
                       onClick={() => setViewMode("compact")}
                       data-tip="Compact view"
                       aria-label="Compact view"
@@ -2970,7 +2970,7 @@ const InstanceMods: Component = () => {
                     </button>
                     <button
                       type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "compact" ? "active" : ""}`}
+                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
                       onClick={() => setViewMode("compact")}
                       data-tip="Compact view"
                       aria-label="Compact view"
@@ -3432,7 +3432,7 @@ const InstanceMods: Component = () => {
               icon={<IconTrash2 />}
             >
               <button
-                class="btn btn--secondary btn--sm"
+                class="btn btn--neutral btn--sm"
                 onClick={() => {
                   const currentMods = installedFiltered();
                   if (selectedInstalled().size === currentMods.length && currentMods.length > 0) {
@@ -3509,7 +3509,7 @@ const InstanceMods: Component = () => {
                         <div class="vanilla-guide-title">Looking for visuals?</div>
                         <div class="vanilla-guide-text">Vanilla supports custom textures, models, and audio packs without mods.</div>
                       </div>
-                      <button class="btn btn--outline btn--sm vanilla-guide-btn" onClick={() => setBrowseFilter("resourcepack")}>
+                      <button class="btn btn--neutral btn--sm vanilla-guide-btn" onClick={() => setBrowseFilter("resourcepack")}>
                         Browse Resources
                       </button>
                     </div>
@@ -3520,7 +3520,7 @@ const InstanceMods: Component = () => {
                         <div class="vanilla-guide-title">Custom mechanics?</div>
                         <div class="vanilla-guide-text">Vanilla supports Datapacks for custom loot tables, recipes, and advancements.</div>
                       </div>
-                      <button class="btn btn--outline btn--sm vanilla-guide-btn" onClick={() => setBrowseFilter("datapack")}>
+                      <button class="btn btn--neutral btn--sm vanilla-guide-btn" onClick={() => setBrowseFilter("datapack")}>
                         Browse Datapacks
                       </button>
                     </div>
@@ -3956,12 +3956,8 @@ const InstanceMods: Component = () => {
                           when={world.icon}
                           fallback={
                             <div
-                              class="inst-world-globe-glyph"
-                              style={{
-                                width: "100%",
-                                height: "100%",
-                                background: loaderBannerColor(instance()?.loader?.type || "vanilla"),
-                              }}
+                              class={`inst-world-globe-glyph ${loaderBannerColor(instance()?.loader?.type || "vanilla")}`}
+                              style="width: 100%; height: 100%;"
                             >
                               <IconGlobe />
                             </div>
@@ -3974,8 +3970,10 @@ const InstanceMods: Component = () => {
                       {/* Card Body */}
                       <div class="inst-world-body">
                         <div class="inst-world-top">
-                          <div class="inst-world-title" data-tip={world.name}>
-                            {world.name}
+                          <div class="tip-left" data-tip={world.name} style="min-width: 0; flex: 1;">
+                            <div class="inst-world-title">
+                              {world.name}
+                            </div>
                           </div>
                           <div class="inst-world-badges-row">
                             <span class={`badge badge--mode ${modeClass()}`}>
@@ -4291,7 +4289,7 @@ const InstanceMods: Component = () => {
                 </div>
 
                 {/* Version details box */}
-                <div style="display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: rgba(255,255,255,0.03); border: 1px solid var(--border); font-size: var(--fs-xs, 12px);">
+                <div style="display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; background: var(--surface-sunken); border: 1px solid var(--border); border-radius: var(--radius-sm); font-size: var(--fs-xs, 12px);">
                   <div style="display: flex; justify-content: space-between; gap: 12px;">
                     <span style="color: var(--text-muted);">Instance target:</span>
                     <span style="font-weight: 500; color: var(--text-bright);">
@@ -4334,7 +4332,7 @@ const InstanceMods: Component = () => {
                 </button>
                 <button
                   type="button"
-                  class="btn btn--secondary"
+                  class="btn btn--neutral"
                   onClick={() => {
                     const p = prompt();
                     setIncompatiblePrompt(null);

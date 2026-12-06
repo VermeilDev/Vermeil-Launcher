@@ -76,16 +76,6 @@ function epoch(dateStr: string | null | undefined): number {
   return Number.isNaN(t) ? 0 : t;
 }
 
-function bannerColor(loader: string): string {
-  switch (loader) {
-    case "fabric": return "fabric";
-    case "quilt": return "quilt";
-    case "neoforge": return "blue";
-    case "forge": return "orange";
-    default: return "green"; // vanilla
-  }
-}
-
 /**
  * Resolve an instance's banner icon. We treat the literal `"cube"` value as
  * the sentinel "no real icon, fall back to the loader badge" because that's
@@ -376,108 +366,79 @@ const Library: Component = () => {
     }
   };
 
-  const renderInstanceCard = (inst: InstanceSummary) => (
-    <div
-      class={`card--inst ${selectMode() && selected().has(inst.id) ? "inst-card-selected" : ""}`}
-      style={{
-        cursor: "pointer",
-        opacity: isDeleting() && selected().has(inst.id) ? "0.4" : "1",
-      }}
-      onClick={() => {
-        if (selectMode() && dragExtended) {
-          dragExtended = false;
-          dragStartId = null;
-          return;
-        }
-        openInstance(inst);
-        dragStartId = null;
-      }}
-      onMouseDown={(e) => {
-        if (selectMode() && e.button === 0) {
-          dragStartId = inst.id;
-          dragExtended = false;
-        }
-      }}
-      onMouseEnter={(e) => {
-        if (selectMode() && e.buttons === 1 && dragStartId && dragStartId !== inst.id) {
-          const s = new Set(selected());
-          if (dragStartId && !s.has(dragStartId)) {
-            s.add(dragStartId);
-          }
-          if (!s.has(inst.id)) {
-            s.add(inst.id);
-          }
-          setSelected(s);
-          dragExtended = true;
-        }
-      }}
-    >
-      {/* Flush Left Square Thumbnail */}
-      <div class={`inst-card-thumb inst-card-icon ${bannerColor(inst.loader?.type || "vanilla")}`}>
-        <Show when={instanceIconUrl(inst)} fallback={
-          <span class="inst-card-thumb-letter">{(inst.name || "?").trim().charAt(0).toUpperCase() || "?"}</span>
-        }>
-          <img
-            src={instanceIconUrl(inst)!}
-            alt=""
-            draggable={false}
-            onError={(e) => {
-              e.currentTarget.style.display = "none";
-            }}
-          />
-        </Show>
-        <Show when={!selectMode()}>
-          <div
-            class={`inst-card-play-overlay ${isGameRunningThis(inst.id) || isLaunchingThis(inst.id) ? "is-running" : ""}`}
-            onClick={(e) => handleQuickPlay(e, inst)}
-          >
-            <div class={`inst-card-play-btn ${isGameRunningThis(inst.id) ? "btn--running" : ""} ${isLaunchingThis(inst.id) ? "btn--disabled" : ""}`}>
-              <Show when={isLaunchingThis(inst.id)}>
-                <IconDownload />
-              </Show>
-              <Show when={!isLaunchingThis(inst.id)}>
-                <Show when={isGameRunningThis(inst.id)} fallback={
-                  <Show when={isInstanceInstalling(inst)} fallback={<IconPlay />}>
-                    <IconDownload />
-                  </Show>
-                }>
-                  <svg viewBox="0 0 24 24" fill="currentColor" width="13" height="13"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
-                </Show>
-              </Show>
-            </div>
-          </div>
-        </Show>
-        <Show when={selectMode()}>
-          <div class={`inst-card-check ${selected().has(inst.id) ? "is-selected" : ""}`}>
-            <Show when={selected().has(inst.id)}>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
-                <polyline points="20 6 9 17 4 12" />
-              </svg>
-            </Show>
-          </div>
-        </Show>
-      </div>
+  const renderInstanceCard = (inst: InstanceSummary) => {
+    const loader = inst.loader?.type || "vanilla";
+    const isRunning = () => isGameRunningThis(inst.id);
+    const isLaunching = () => isLaunchingThis(inst.id);
+    const isInstalling = () => isInstanceInstalling(inst);
+    const hasSource = (inst.source_platforms || []).length > 0;
+    const isCurseForge = hasSource && inst.source_platforms[0] === "curseforge";
+    const hasCompanion = Boolean(inst.ingame_cape_supported);
 
-      {/* Right Content Area: Title, Subtitle, Badges */}
-      <div class="inst-card-body">
-        <div class="inst-card-title">
-          {inst.name}
-        </div>
-        <div class="inst-card-sub">
-          <Show
-            when={isInstanceInstalling(inst)}
-            fallback={`${inst.mod_count} ${inst.mod_count === 1 ? "mod" : "mods"} · ${timeAgo(inst.last_played)}`}
-          >
-            Downloading game files...
-          </Show>
-        </div>
-        <div class="inst-card-badges">
-          <div class="inst-card-badges-track">
-            <Show when={isInstanceInstalling(inst)}>
-              <span class="badge badge--installing tip-below" data-tip="Installation in progress">
-                <IconDownload />
-              </span>
+    return (
+      <div
+        class={`cartridge cartridge--${loader} ${selectMode() && selected().has(inst.id) ? "inst-card-selected" : ""}`}
+        style={{
+          opacity: isDeleting() && selected().has(inst.id) ? "0.4" : "1",
+        }}
+        onClick={() => {
+          if (selectMode() && dragExtended) {
+            dragExtended = false;
+            dragStartId = null;
+            return;
+          }
+          openInstance(inst);
+          dragStartId = null;
+        }}
+        onMouseDown={(e) => {
+          if (selectMode() && e.button === 0) {
+            dragStartId = inst.id;
+            dragExtended = false;
+          }
+        }}
+        onMouseEnter={(e) => {
+          if (selectMode() && e.buttons === 1 && dragStartId && dragStartId !== inst.id) {
+            const s = new Set(selected());
+            if (dragStartId && !s.has(dragStartId)) s.add(dragStartId);
+            if (!s.has(inst.id)) s.add(inst.id);
+            setSelected(s);
+            dragExtended = true;
+          }
+        }}
+      >
+        {/* Top Loader-Tinted Cartridge Cover */}
+        <div class="cart-cover">
+          <div class="cart-emblem">
+            <Show
+              when={instanceIconUrl(inst)}
+              fallback={
+                <span class="cart-emblem-letter">
+                  {(inst.name || "?").trim().charAt(0).toUpperCase() || "?"}
+                </span>
+              }
+            >
+              <img
+                src={instanceIconUrl(inst)!}
+                alt=""
+                draggable={false}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
             </Show>
+
+            <Show when={selectMode()}>
+              <div class={`inst-card-check ${selected().has(inst.id) ? "is-selected" : ""}`}>
+                <Show when={selected().has(inst.id)}>
+                  <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3">
+                    <polyline points="20 6 9 17 4 12" />
+                  </svg>
+                </Show>
+              </div>
+            </Show>
+          </div>
+
+          <div class="cart-cover-tags">
             <Show when={pinnedSet().has(inst.id)}>
               <span
                 class="badge badge--pinned tip-below"
@@ -491,95 +452,137 @@ const Library: Component = () => {
                 <IconPin />
               </span>
             </Show>
-            <span class="badge badge--version">{inst.game_version}</span>
-            <span class={`badge badge--loader ${loaderBadgeClass(inst.loader?.type || "vanilla")}`}>
-              {loaderLabel(inst.loader?.type || "vanilla")}
+            <Show when={hasSource}>
+              <span
+                class={`badge badge--source ${isCurseForge ? "badge--curseforge" : "badge--modrinth"} tip-below`}
+                data-tip={isCurseForge ? "CurseForge" : "Modrinth"}
+              >
+                {isCurseForge ? <IconCurseForge /> : <IconModrinth />}
+              </span>
+            </Show>
+            <Show when={hasCompanion}>
+              <span class="badge badge--companion tip-below" data-tip="Companion mod">
+                <img src="/logo.png" alt="Vermeil" draggable={false} />
+              </span>
+            </Show>
+            <span class={`badge badge--loader ${loaderBadgeClass(loader)}`}>
+              {loaderLabel(loader)} {inst.game_version}
             </span>
-            <span class="badge badge--ram">
-              {formatMemoryGb(inst.java?.memory_max_mb)}
-            </span>
-
-            {(() => {
-              const isPinned = pinnedSet().has(inst.id);
-              const hasVnum = Boolean(inst.source_project_id && inst.source_version);
-              const hasSource = (inst.source_platforms || []).length > 0;
-              const isCurseForge = hasSource && inst.source_platforms[0] === "curseforge";
-              const hasCompanion = Boolean(inst.ingame_cape_supported);
-
-              const extraCount = (hasVnum ? 1 : 0) + (hasSource ? 1 : 0) + (hasCompanion ? 1 : 0);
-              if (extraCount === 0) return null;
-
-              // Only render inline if not pinned and at most 1 extra badge (pinned badge uses slot budget).
-              if (!isPinned && extraCount <= 1) {
-                return (
-                  <>
-                    <Show when={hasVnum}>
-                      <span class="badge badge--vnum">
-                        {inst.source_version}
-                      </span>
-                    </Show>
-                    <Show when={hasSource}>
-                      <span
-                        class={`badge badge--source ${isCurseForge ? "badge--curseforge" : "badge--modrinth"} tip-below`}
-                        data-tip={isCurseForge ? "CurseForge" : "Modrinth"}
-                      >
-                        {isCurseForge ? <IconCurseForge /> : <IconModrinth />}
-                      </span>
-                    </Show>
-                    <Show when={hasCompanion}>
-                      <span class="badge badge--companion tip-below" data-tip="Companion mod">
-                        <img src="/logo.png" alt="Vermeil" draggable={false} />
-                      </span>
-                    </Show>
-                  </>
-                );
-              }
-
-              return (
-                <span class="badge badge--overflow-pill" onClick={(e) => e.stopPropagation()}>
-                  +{extraCount}
-                  <div class="badge-popover" onClick={(e) => e.stopPropagation()}>
-                    <Show when={hasVnum}>
-                      <span class="badge badge--vnum">
-                        {inst.source_version}
-                      </span>
-                    </Show>
-                    <Show when={hasSource}>
-                      <span class={`badge badge--source ${isCurseForge ? "badge--curseforge" : "badge--modrinth"}`}>
-                        {isCurseForge ? <IconCurseForge /> : <IconModrinth />}
-                        <span>{isCurseForge ? "CurseForge" : "Modrinth"}</span>
-                      </span>
-                    </Show>
-                    <Show when={hasCompanion}>
-                      <span class="badge badge--companion">
-                        <img src="/logo.png" alt="Vermeil" draggable={false} />
-                        <span>Companion</span>
-                      </span>
-                    </Show>
-                  </div>
-                </span>
-              );
-            })()}
           </div>
         </div>
+
+        {/* Bottom Metadata & Unified Chunky Play Keycap */}
+        <div class="cart-body">
+          <div class="cart-info">
+            <div class="cart-title">{inst.name}</div>
+            <div class="cart-sub">
+              <Show
+                when={isInstalling()}
+                fallback={`${inst.mod_count} ${inst.mod_count === 1 ? "mod" : "mods"} · ${timeAgo(inst.last_played)}`}
+              >
+                Downloading game files...
+              </Show>
+            </div>
+            <div class="cart-tags">
+              <span class="badge badge--ram">{formatMemoryGb(inst.java?.memory_max_mb)}</span>
+              <Show when={inst.source_project_id && inst.source_version}>
+                <span class="badge badge--vnum">{inst.source_version}</span>
+              </Show>
+            </div>
+          </div>
+
+          <Show when={!selectMode()}>
+            <button
+              type="button"
+              class={`btn btn--sm cart-play ${isRunning() ? "btn--danger" : ""}`}
+              disabled={isLaunching() || isInstalling()}
+              onClick={(e) => handleQuickPlay(e, inst)}
+            >
+              <Show
+                when={!isLaunching() && !isInstalling()}
+                fallback={
+                  <>
+                    <IconDownload />
+                    <span>{isLaunching() ? "Starting" : "Installing"}</span>
+                  </>
+                }
+              >
+                <Show
+                  when={isRunning()}
+                  fallback={
+                    <>
+                      <IconPlay />
+                      <span>Play</span>
+                    </>
+                  }
+                >
+                  <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12">
+                    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                  </svg>
+                  <span>Stop</span>
+                </Show>
+              </Show>
+            </button>
+          </Show>
+        </div>
       </div>
-    </div>
-  );
+    );
+  };
 
   return (
     <div class="screen-enter library-screen">
-      {/* Header with Title, Telemetry & Toolbar */}
+      {/* Compact Top Bar: Segmented Filters + Stats Left · Search, Sort, Select & New Instance Right */}
       <div class="library-header">
         <div class="library-header-top">
-          <div>
-            <div class="page-title">Library</div>
-            <div class="library-header-meta">
-              <span>{allList().length} {allList().length === 1 ? "instance" : "instances"}</span>
-              <span>·</span>
-              <Show
-                when={allList().length > 0}
-                fallback={<span>Workspace ready</span>}
-              >
+          <div class="library-header-left">
+            <Show
+              when={allList().length > 0}
+              fallback={<div class="page-title">Library</div>}
+            >
+              <div class="segmented">
+                <button
+                  type="button"
+                  class={`seg-btn ${loaderFilter() === "all" ? "active" : ""}`}
+                  onClick={() => setLoaderFilter("all")}
+                >
+                  All ({allList().length})
+                </button>
+                <Show when={pinnedList().length > 0}>
+                  <button
+                    type="button"
+                    class={`seg-btn ${loaderFilter() === "pinned" ? "active" : ""}`}
+                    onClick={() => setLoaderFilter("pinned")}
+                  >
+                    Pinned ({pinnedList().length})
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  class={`seg-btn ${loaderFilter() === "played" ? "active" : ""}`}
+                  onClick={() => setLoaderFilter("played")}
+                >
+                  Played
+                </button>
+                <button
+                  type="button"
+                  class={`seg-btn ${loaderFilter() === "unplayed" ? "active" : ""}`}
+                  onClick={() => setLoaderFilter("unplayed")}
+                >
+                  Unplayed
+                </button>
+                <For each={availableLoaders()}>
+                  {(loader) => (
+                    <button
+                      type="button"
+                      class={`seg-btn ${loaderFilter() === loader ? "active" : ""}`}
+                      onClick={() => setLoaderFilter(loader)}
+                    >
+                      {loaderLabel(loader)}
+                    </button>
+                  )}
+                </For>
+              </div>
+              <div class="library-header-meta">
                 <span
                   class="library-meta-link tip-below"
                   data-tip="Manage pins"
@@ -589,12 +592,12 @@ const Library: Component = () => {
                 </span>
                 <span>·</span>
                 <span>{formatPlaytime(totalPlaySeconds())} played</span>
-              </Show>
-            </div>
+              </div>
+            </Show>
           </div>
 
-          <Show when={allList().length > 0}>
-            <div class="library-toolbar">
+          <div class="library-toolbar">
+            <Show when={allList().length > 0}>
               <div class="library-search">
                 <IconSearch />
                 <input
@@ -615,12 +618,14 @@ const Library: Component = () => {
                 value={sortBy()}
                 options={SORT_OPTIONS}
                 onChange={changeSort}
-                width="150px"
+                width="148px"
               />
 
               <button
-                class="btn tip-below tip-right"
-                data-tip={selectMode() ? "Cancel" : "Select to delete"}
+                type="button"
+                class={`btn btn--icon tip-below tip-right ${selectMode() ? "btn--danger" : ""}`}
+                data-tip={selectMode() ? "Cancel selection" : "Select to delete"}
+                aria-label={selectMode() ? "Cancel selection" : "Select to delete"}
                 onClick={() => {
                   setSelectMode(!selectMode());
                   setSelected(new Set<string>());
@@ -629,52 +634,18 @@ const Library: Component = () => {
               >
                 {selectMode() ? <IconX /> : <IconTrash2 />}
               </button>
-            </div>
-          </Show>
-        </div>
-
-        {/* Filter Pills */}
-        <Show when={allList().length > 0}>
-          <div class="library-filter-pills">
-            <button
-              class={`library-filter-pill ${loaderFilter() === "all" ? "active" : ""}`}
-              onClick={() => setLoaderFilter("all")}
-            >
-              All ({allList().length})
-            </button>
-            <Show when={pinnedList().length > 0}>
-              <button
-                class={`library-filter-pill ${loaderFilter() === "pinned" ? "active" : ""}`}
-                onClick={() => setLoaderFilter("pinned")}
-              >
-                <IconPin />
-                <span>Pinned ({pinnedList().length})</span>
-              </button>
             </Show>
+
             <button
-              class={`library-filter-pill ${loaderFilter() === "played" ? "active" : ""}`}
-              onClick={() => setLoaderFilter("played")}
+              type="button"
+              class="btn btn--primary"
+              onClick={() => setActiveScreen("create-choose")}
             >
-              Played
+              <IconPlus />
+              <span>New Instance</span>
             </button>
-            <button
-              class={`library-filter-pill ${loaderFilter() === "unplayed" ? "active" : ""}`}
-              onClick={() => setLoaderFilter("unplayed")}
-            >
-              Unplayed
-            </button>
-            <For each={availableLoaders()}>
-              {(loader) => (
-                <button
-                  class={`library-filter-pill ${loaderFilter() === loader ? "active" : ""}`}
-                  onClick={() => setLoaderFilter(loader)}
-                >
-                  {loaderLabel(loader)}
-                </button>
-              )}
-            </For>
           </div>
-        </Show>
+        </div>
       </div>
 
         {/* ═══ SHELF 1: PINNED FAVORITES (Shown when browsing default view & pins exist) ═══ */}
@@ -738,7 +709,7 @@ const Library: Component = () => {
                 </span>
               </div>
               <button
-                class="btn btn--xs btn--ghost"
+                class="btn btn--sm btn--ghost"
                 onClick={() => { setSearch(""); setLoaderFilter("all"); }}
               >
                 Clear Filters
@@ -770,10 +741,10 @@ const Library: Component = () => {
             <Show
               when={filteredInstances().length > 0}
               fallback={
-                <div style="padding:var(--space-6);text-align:center;background:var(--surface-panel);border:1px dashed var(--border);color:var(--text-muted);font-size:var(--fs-sm);">
+                <div style="padding:var(--space-6);text-align:center;background:var(--surface-panel);border:1px dashed var(--border);border-radius:var(--radius-md);color:var(--text-muted);font-size:var(--fs-sm);">
                   No instances match your filter.
                   <button
-                    class="btn btn--xs btn--neutral"
+                    class="btn btn--sm btn--neutral"
                     style="margin-left:var(--space-2);"
                     onClick={() => { setSearch(""); setLoaderFilter("all"); }}
                   >
@@ -864,57 +835,67 @@ const Library: Component = () => {
             </div>
           </div>
 
-          {/* Bento Card 2: Library Hub Telemetry */}
-          <div class="bento-card">
+          {/* Bento Card 2: Lightweight Workspace Hub */}
+          <div class="bento-card hub-card">
             <div class="bento-card-header">
               <div class="bento-card-title">
                 <IconHardDrive />
-                <span>Library Hub</span>
+                <span>Workspace</span>
               </div>
-              <span class="bento-badge">TELEMETRY</span>
+              <span class={`hub-status-pill ${companionEnabled() ? "hub-status-pill--ok" : ""}`}>
+                {companionEnabled() ? "Companion Ready" : "Companion Off"}
+              </span>
             </div>
-            <div class="bento-card-body">
-              <div class="telemetry-stack">
-                <div class="telemetry-row">
-                  <span class="telemetry-label">Active Storage</span>
-                  <span class="telemetry-value">
-                    {storageFootprint() > 0 ? formatSize(storageFootprint()) : "0 B"}
-                  </span>
-                </div>
-                <div class="telemetry-row">
-                  <span class="telemetry-label">Total Content Installed</span>
-                  <span class="telemetry-value">
-                    {totalModsCount()} {totalModsCount() === 1 ? "item" : "items"}
-                  </span>
-                </div>
-                <div class={`telemetry-row ${!companionEnabled() ? "telemetry-row--muted" : ""}`}>
-                  <span class="telemetry-label">Companion Mod</span>
-                  <span
-                    class="telemetry-value"
-                    style={{
-                      color: companionEnabled() ? "var(--accent)" : "var(--text-muted)",
-                      cursor: "default",
-                    }}
-                  >
-                    {companionEnabled() ? "Active · Managed" : "Disabled"}
-                  </span>
-                </div>
-              </div>
 
-              <div class="quick-actions-grid">
-                <button class="btn-action" onClick={() => setActiveScreen("create-modpack")}>
+            <div class="hub-stats-strip">
+              <div class="hub-stat">
+                <span class="hub-stat-val">
+                  {storageFootprint() > 0 ? formatSize(storageFootprint()) : "0 B"}
+                </span>
+                <span class="hub-stat-lbl">Storage used</span>
+              </div>
+              <div class="hub-stat">
+                <span class="hub-stat-val">{totalModsCount()}</span>
+                <span class="hub-stat-lbl">{totalModsCount() === 1 ? "Installed item" : "Installed items"}</span>
+              </div>
+              <div class="hub-stat">
+                <span class={`hub-stat-val ${companionEnabled() ? "hub-stat-val--ok" : "hub-stat-val--muted"}`}>
+                  {companionEnabled() ? "Managed" : "Disabled"}
+                </span>
+                <span class="hub-stat-lbl">Companion mod</span>
+              </div>
+            </div>
+
+            <div class="hub-actions-wrap">
+              <div class="hub-action-pair">
+                <button
+                  type="button"
+                  class="btn hub-action-btn"
+                  onClick={() => setActiveScreen("create-modpack")}
+                >
                   <IconDownload />
                   <span>Browse Modpacks</span>
                 </button>
-                <button class="btn-action" onClick={() => setActiveScreen("create-import")}>
+                <button
+                  type="button"
+                  class="btn hub-action-btn"
+                  onClick={() => setActiveScreen("create-import")}
+                >
                   <IconFolderOpen />
-                  <span>Import .mrpack / .zip</span>
-                </button>
-                <button class="btn-action" onClick={() => openAppDirectory()}>
-                  <IconFolderOpen />
-                  <span>Open Vermeil Folder</span>
+                  <span>Import Archive</span>
                 </button>
               </div>
+              <button
+                type="button"
+                class="hub-folder-link"
+                onClick={() => openAppDirectory()}
+              >
+                <span class="hub-folder-link-left">
+                  <IconFolderOpen />
+                  <span>Open Vermeil Folder</span>
+                </span>
+                <span class="hub-folder-arrow">→</span>
+              </button>
             </div>
           </div>
         </div>
@@ -954,7 +935,7 @@ const Library: Component = () => {
           <Show when={showDeleteConfirm()}>
             <input
               class="field-control field-control--text"
-              style="max-width:110px;height:28px;font-size:12px;border-color:var(--danger);padding:2px 8px;"
+              style="max-width:110px;height:var(--control-height-sm);font-size:12px;border-color:var(--danger);padding:2px 8px;"
               placeholder="Type Confirm"
               value={deleteInput()}
               onInput={(e) => setDeleteInput(e.currentTarget.value)}
@@ -971,7 +952,7 @@ const Library: Component = () => {
               <div class="lightbox-header">
                 <div style="display: flex; align-items: center; gap: 8px;">
                   <span class="card-section-tag tag-settings-accent">SCREENSHOT VIEWER</span>
-                  <span style="font-size: 12px; font-weight: 700; color: #fff;">
+                  <span style="font-size: 12px; font-weight: 700; color: var(--text);">
                     {shot().instance_name} · {timeAgo(new Date(shot().modified_ms).toISOString())}
                   </span>
                 </div>

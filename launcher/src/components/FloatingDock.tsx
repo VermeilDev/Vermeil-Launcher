@@ -27,7 +27,6 @@ import {
   IconHome,
   IconGrid,
   IconSettings,
-  IconUser,
   IconShirt,
   IconPlus,
   IconDownload,
@@ -42,15 +41,9 @@ import {
 } from "../modals/PinInstancesModal";
 
 /**
- * Bottom-centered floating dock — single unified pill with a FAB-style
- * center action button raised above it.
- *
- * When pagination is active a second mini floating pill appears above the
- * dock with ‹ page/total › controls.
-/**
- * Standalone pagination island — iOS-style dot indicator above the dock.
- * Safely guards all pagination signals to prevent any exceptions when
- * dockPagination() changes or resets to null.
+ * Compact smoked-glass pagination bar with prev/next arrows, hardware dot
+ * indicators (active page morphs into chunky accent keycap), wheel scrubbing,
+ * and hold-to-jump numeric input.
  */
 const DockPaginationIsland: Component = () => {
   const [holding, setHolding] = createSignal(false);
@@ -73,7 +66,6 @@ const DockPaginationIsland: Component = () => {
     const pag = dockPagination();
     if (!pag) return;
 
-    // Dominant scroll delta (supports standard vertical wheel and horizontal tilt / trackpad)
     const delta = Math.abs(e.deltaY) >= Math.abs(e.deltaX) ? e.deltaY : e.deltaX;
     if (Math.abs(delta) < 1) return;
 
@@ -83,8 +75,6 @@ const DockPaginationIsland: Component = () => {
 
     flashScroll();
 
-    // Scrolling DOWN (delta > 0) / RIGHT advances to NEXT page
-    // Scrolling UP (delta < 0) / LEFT moves back to PREVIOUS page
     if (delta > 0 && pag.current < pag.total) {
       pag.onPageChange(pag.current + 1);
       if (holding()) setInputValue((pag.current + 1).toString());
@@ -99,7 +89,6 @@ const DockPaginationIsland: Component = () => {
     if (islandEl) islandEl.removeEventListener("wheel", handleWheel);
   });
 
-  // When pagination scroll mode is toggled on, capture mouse wheel anywhere in the window
   createEffect(() => {
     if (!paginationScrollMode()) return;
     const onWindowWheel = (e: WheelEvent) => {
@@ -121,15 +110,20 @@ const DockPaginationIsland: Component = () => {
       setInputValue((dockPagination()?.current ?? 1).toString());
       setTimeout(() => {
         const input = islandEl?.querySelector<HTMLInputElement>(".dock-page-input");
-        if (input) { input.focus(); input.select(); }
+        if (input) {
+          input.focus();
+          input.select();
+        }
       }, 20);
     }, 500);
   };
+
   const cancelHold = () => {
     if (holdTimer !== undefined) clearTimeout(holdTimer);
   };
+
   const submitInput = () => {
-    const val = parseInt(inputValue());
+    const val = parseInt(inputValue(), 10);
     const pag = dockPagination();
     if (pag && !isNaN(val) && val >= 1 && val <= pag.total) {
       pag.onPageChange(val);
@@ -151,9 +145,20 @@ const DockPaginationIsland: Component = () => {
     return arr;
   };
 
+  const stepPage = (delta: number, e: MouseEvent) => {
+    e.stopPropagation();
+    const pag = dockPagination();
+    if (!pag) return;
+    const next = pag.current + delta;
+    if (next >= 1 && next <= pag.total) {
+      pag.onPageChange(next);
+      flashScroll();
+    }
+  };
+
   return (
     <div
-      class={`dock-page-island ${holding() ? "holding" : ""}`}
+      class={`pag-bar ${holding() ? "holding" : ""}`}
       classList={{ "scroll-mode-active": paginationScrollMode() }}
       ref={(el) => {
         islandEl = el;
@@ -165,21 +170,32 @@ const DockPaginationIsland: Component = () => {
       data-tip={paginationScrollMode() ? "Scroll active (Z)" : undefined}
     >
       <Show when={!holding()}>
-        <div class="dock-page-dots">
+        <button
+          type="button"
+          class="pag-arrow"
+          disabled={(dockPagination()?.current ?? 1) <= 1}
+          aria-label="Previous page"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => stepPage(-1, e)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="15 18 9 12 15 6" />
+          </svg>
+        </button>
+
+        <div class="pag-dots">
           <For each={dots()}>
             {(page) => {
               const isActive = () => {
                 const pag = dockPagination();
                 return pag ? page === pag.current : false;
               };
-              const dist = () => {
-                const pag = dockPagination();
-                return pag ? Math.abs(page - pag.current) : 0;
-              };
               return (
-                <div
-                  class={`dock-dot ${isActive() ? "active" : ""} ${isActive() && scrolling() ? "scrolling" : ""}`}
-                  style={`opacity: ${Math.max(0.2, 1 - dist() * 0.2)}; transform: scale(${isActive() ? 1 : Math.max(0.5, 1 - dist() * 0.15)})`}
+                <button
+                  type="button"
+                  class={`pag-dot ${isActive() ? "active" : ""} ${isActive() && scrolling() ? "scrolling" : ""}`}
+                  aria-label={`Page ${page}`}
+                  onMouseDown={(e) => e.stopPropagation()}
                   onClick={() => {
                     const pag = dockPagination();
                     if (pag) {
@@ -188,23 +204,38 @@ const DockPaginationIsland: Component = () => {
                     }
                   }}
                 >
-                  <Show when={isActive()}>
-                    <span class="dock-dot-num">{page}</span>
-                  </Show>
-                </div>
+                  {isActive() ? page : ""}
+                </button>
               );
             }}
           </For>
         </div>
+
+        <button
+          type="button"
+          class="pag-arrow"
+          disabled={(dockPagination()?.current ?? 1) >= (dockPagination()?.total ?? 1)}
+          aria-label="Next page"
+          onMouseDown={(e) => e.stopPropagation()}
+          onClick={(e) => stepPage(1, e)}
+        >
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+            <polyline points="9 18 15 12 9 6" />
+          </svg>
+        </button>
       </Show>
+
       <Show when={holding()}>
-        <div class="dock-page-hold-input">
+        <div class="dock-page-hold-input" onMouseDown={(e) => e.stopPropagation()}>
           <input
             class="dock-page-input"
             type="text"
             value={inputValue()}
             onInput={(e) => setInputValue(e.currentTarget.value)}
-            onKeyDown={(e) => { if (e.key === "Enter") submitInput(); if (e.key === "Escape") setHolding(false); }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") submitInput();
+              if (e.key === "Escape") setHolding(false);
+            }}
             onBlur={submitInput}
           />
           <span class="dock-page-total">/ {dockPagination()?.total ?? 1}</span>
@@ -224,7 +255,6 @@ const FloatingDock: Component = () => {
 
   onMount(() => {
     const handler = (e: MouseEvent) => {
-      // If dock isn't in auto-hide mode, reset nearBottom and bail
       if (!effectiveDockHidden()) {
         if (nearBottom()) setNearBottom(false);
         return;
@@ -234,7 +264,6 @@ const FloatingDock: Component = () => {
       const distFromBottom = window.innerHeight - e.clientY;
 
       if (!nearBottom()) {
-        // Precise bottom-centered trigger zone: 180px width (90px left/right of center) and bottom 14px
         const inCenterTrigger = Math.abs(e.clientX - center) <= 90 && distFromBottom <= 14;
         if (inCenterTrigger) {
           if (leaveTimer !== undefined) {
@@ -244,7 +273,6 @@ const FloatingDock: Component = () => {
           setNearBottom(true);
         }
       } else {
-        // Dock is currently visible: keep it open while cursor is within dock bounding area (+ margin)
         let inDockArea = false;
         if (dockEl) {
           const rect = dockEl.getBoundingClientRect();
@@ -262,14 +290,11 @@ const FloatingDock: Component = () => {
             clearTimeout(leaveTimer);
             leaveTimer = undefined;
           }
-        } else {
-          // Cursor moved away from dock — give 300ms grace period before sliding away
-          if (leaveTimer === undefined) {
-            leaveTimer = window.setTimeout(() => {
-              setNearBottom(false);
-              leaveTimer = undefined;
-            }, 300);
-          }
+        } else if (leaveTimer === undefined) {
+          leaveTimer = window.setTimeout(() => {
+            setNearBottom(false);
+            leaveTimer = undefined;
+          }, 300);
         }
       }
     };
@@ -281,52 +306,41 @@ const FloatingDock: Component = () => {
     });
   });
 
-  // Auto-dismiss pin selector when clicking outside the dock pill
   createEffect(() => {
     if (!pinSelectorOpen()) return;
     const onMouseDown = (e: MouseEvent) => {
-      // Only dismiss on left-click (button 0) — ignore right-click, middle-click, and side buttons (Mouse4/5)
       if (e.button !== 0) return;
-      // Do not auto-dismiss the pin dock while managing pins in the modal
       if (pinInstancesModalOpen()) return;
       if (dockEl && !dockEl.contains(e.target as Node)) {
         setPinSelectorOpen(false);
       }
     };
-    // Defer listener attachment so the event that opened pin selector (e.g. Mouse4/mouse side button)
-    // finishes bubbling without immediately triggering dismissal.
-    let timer: number | undefined = window.setTimeout(() => {
+    const timer: number = window.setTimeout(() => {
       window.addEventListener("mousedown", onMouseDown);
     }, 50);
 
     onCleanup(() => {
-      if (timer !== undefined) window.clearTimeout(timer);
+      window.clearTimeout(timer);
       window.removeEventListener("mousedown", onMouseDown);
     });
   });
 
   const hidden = () => effectiveDockHidden() && !nearBottom() && !pinSelectorOpen();
 
-  const showDownloadBadge = () => activeDownloadCount() > 0;
-
-  const DockBtn = (props: { screens: Screen[]; target: Screen; icon: any; label: string; badge?: number }) => (
-    <div class="dock-btn-slot">
-      <button
-        type="button"
-        class={`dock-btn ${isActive(props.screens) ? "active" : ""}`}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          setActiveScreen(props.target);
-          if (props.target !== "mods") setActiveInstanceId(null);
-        }}
-        data-tooltip={props.label}
-      >
-        {props.icon}
-        <Show when={props.badge !== undefined && props.badge > 0}>
-          <span class="dock-badge">{props.badge}</span>
-        </Show>
-      </button>
-    </div>
+  const DockKey = (props: { screens: Screen[]; target: Screen; icon: any; label: string }) => (
+    <button
+      type="button"
+      class={`dock-key ${isActive(props.screens) ? "active" : ""}`}
+      onMouseDown={(e) => e.preventDefault()}
+      onClick={() => {
+        setActiveScreen(props.target);
+        if (props.target !== "mods") setActiveInstanceId(null);
+      }}
+      data-dock-tip={props.label}
+      aria-label={props.label}
+    >
+      {props.icon}
+    </button>
   );
 
   const loaderLabel = (t: string) => {
@@ -358,10 +372,7 @@ const FloatingDock: Component = () => {
   };
 
   type CenterMode = "stop" | "create";
-  const centerMode = createMemo<CenterMode>(() => {
-    if (gameRunning()) return "stop";
-    return "create";
-  });
+  const centerMode = createMemo<CenterMode>(() => (gameRunning() ? "stop" : "create"));
 
   const createScreens: Screen[] = [
     "create-choose",
@@ -370,43 +381,36 @@ const FloatingDock: Component = () => {
     "create-import",
   ];
 
-  const isCenterActive = () => {
-    if (centerMode() === "create") {
-      return createScreens.includes(activeScreen());
-    }
-    return false;
-  };
+  const isCenterActive = () =>
+    centerMode() === "create" ? createScreens.includes(activeScreen()) : false;
 
-  const centerLabel = () => {
-    switch (centerMode()) {
-      case "stop": return "Stop game";
-      case "create": return "New instance";
-    }
-  };
+  const centerLabel = () => (centerMode() === "stop" ? "Stop Game" : "New Instance");
 
   const handleCenterClick = async () => {
-    const mode = centerMode();
-    if (mode === "create") {
+    if (centerMode() === "create") {
       setActiveScreen("create-choose");
       return;
     }
-    if (mode === "stop") {
-      try {
-        await stopInstance();
-        setGameRunning(false);
-      } catch (e) {
-        showToast({ title: "Stop failed", message: String(e), type: "error" });
-      }
-      return;
+    try {
+      await stopInstance();
+      setGameRunning(false);
+    } catch (e) {
+      showToast({ title: "Stop failed", message: String(e), type: "error" });
     }
   };
 
+  const showSidePagination = () =>
+    Boolean(dockPagination()) && !pinSelectorOpen() && paginationPosition() !== "bottom";
+
+  const showBottomPagination = () =>
+    Boolean(dockPagination()) && !pinSelectorOpen() && paginationPosition() === "bottom";
+
   return (
     <>
-      {/* Cut-off rectangular bottom-centered trigger tab — appears when dock is auto-hidden */}
+      {/* Hardware peek notch — visible when dock is auto-hidden */}
       <Show when={effectiveDockHidden() && !pinSelectorOpen()}>
         <div
-          class={`dock-trigger-zone ${!nearBottom() ? "visible" : ""}`}
+          class={`dock-notch ${!nearBottom() ? "visible" : ""}`}
           onMouseEnter={() => {
             if (leaveTimer !== undefined) {
               clearTimeout(leaveTimer);
@@ -419,154 +423,155 @@ const FloatingDock: Component = () => {
         />
       </Show>
 
-      {/* Pagination island — persists cleanly above the dock or rests at bottom when dock is hidden */}
-      <Show when={Boolean(dockPagination()) && !pinSelectorOpen()}>
-        <div class={`dock-island-wrap pos-${paginationPosition()} ${hidden() ? "dock-hidden" : ""}`}>
+      {/* Side-mounted pagination when user prefers Left or Right edge */}
+      <Show when={showSidePagination()}>
+        <div class={`dock-island-wrap pos-${paginationPosition()}`}>
           <DockPaginationIsland />
         </div>
       </Show>
 
-      <div class={`dock-wrap ${pinSelectorOpen() ? "pin-mode" : ""} ${hidden() ? "dock-hidden" : ""}`}>
-        <div class="dock" ref={dockEl}>
-        {/* NAV MODE */}
-        <Show when={!pinSelectorOpen()}>
-          <div class="dock-row">
-            <DockBtn screens={["home"]} target="home" icon={<IconHome />} label="Home" />
-            <DockBtn
-              screens={isCenterActive() ? ["library"] : ["library", "mods"]}
-              target="library"
-              icon={<IconGrid />}
-              label="Library"
-            />
-            <DockBtn screens={["skins"]} target="skins" icon={<IconShirt />} label="Skins" />
-
-            {/* Center Action Button */}
-            <div class="dock-btn-slot">
-              <button
-                type="button"
-                class={`dock-btn dock-center-btn ${isCenterActive() ? "active" : ""} ${centerMode() === "stop" ? "dock-btn-stop" : ""}`}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleCenterClick}
-                data-tooltip={centerLabel()}
-              >
-                <span class="dock-center-icon">
-                  <Show when={centerMode() === "create"}>
-                    <IconPlus />
-                  </Show>
-                  <Show when={centerMode() === "stop"}>
-                    <svg viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
-                  </Show>
-                </span>
-                <Show when={isCenterActive()}>
-                  <span class="dock-btn-dot" />
-                </Show>
-              </button>
-            </div>
-
-            <DockBtn
-              screens={["downloads"]}
-              target="downloads"
-              icon={<IconDownload />}
-              label="Downloads"
-              badge={showDownloadBadge() ? activeDownloadCount() : undefined}
-            />
-            <DockBtn screens={["settings"]} target="settings" icon={<IconSettings />} label="Settings" />
-            <DockBtn screens={["account"]} target="account" icon={<IconUser />} label="Account" />
-          </div>
+      {/* Unified Floating Chrome Stack (Pagination + 5-Key Pop-Up Dock + Live Downloads Wing) */}
+      <div class={`floating-chrome ${hidden() ? "dock-hidden" : ""}`}>
+        <Show when={showBottomPagination()}>
+          <DockPaginationIsland />
         </Show>
 
-        {/* PIN SELECTOR MODE */}
-        <Show when={pinSelectorOpen()}>
-          <div class="dock-pin-carousel">
-            <div class="dock-pin-track">
-              <Show
-                when={pinnedInstances().length > 0}
-                fallback={
-                  <div class="dock-pin-hint">
-                    <span class="dock-pin-hint-title">Pin up to {MAX_PINS} instances</span>
-                    <span class="dock-pin-hint-sub">Quick-launch favourites straight from the dock</span>
-                  </div>
-                }
+        <div
+          class={`dock-shell ${pinSelectorOpen() ? "pin-mode" : ""} ${hidden() ? "dock-hidden" : ""}`}
+          ref={dockEl}
+        >
+          {/* NAV MODE: Compact 2 | 1 | 2 + Dynamic Live Downloads Wing */}
+          <Show when={!pinSelectorOpen()}>
+            <div class="dock-row">
+              <DockKey screens={["home"]} target="home" icon={<IconHome />} label="Home" />
+              <DockKey
+                screens={isCenterActive() ? ["library"] : ["library", "mods"]}
+                target="library"
+                icon={<IconGrid />}
+                label="Library"
+              />
+
+              <div class="dock-divider" />
+
+              <button
+                type="button"
+                class={`dock-key dock-key--cta ${isCenterActive() ? "active" : ""} ${centerMode() === "stop" ? "dock-key--stop" : ""}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleCenterClick}
+                data-dock-tip={centerLabel()}
+                aria-label={centerLabel()}
               >
-                <div class="dock-pin-items">
-                  <For each={pinnedInstances()}>
-                    {(inst, i) => {
-                      const iconSrc = () => resolveAssetUrl(inst.icon);
-                      const tooltip = `${inst.name} · ${inst.game_version} ${loaderLabel(inst.loader?.type || "vanilla")}`;
-                      return (
-                        <button
-                          type="button"
-                          class={`dock-pin-tile loader-${inst.loader?.type === "neoforge" ? "neoforge" : (inst.loader?.type || "vanilla")}`}
-                          style={`animation-delay:${i() * 30}ms`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => openPinned(inst.id)}
-                          data-tooltip={tooltip}
-                        >
-                          <div class="dock-pin-tile-img">
-                            <Show
-                              when={iconSrc()}
-                              fallback={
-                                <span class="dock-pin-tile-letter">
-                                  {inst.name.trim().charAt(0).toUpperCase() || "?"}
-                                </span>
-                              }
-                            >
-                              <img
-                                src={iconSrc()!}
-                                alt=""
-                                draggable={false}
-                                onError={(e) => {
-                                  e.currentTarget.style.display = "none";
-                                }}
-                              />
-                            </Show>
-                          </div>
-                          <span class="dock-pin-tile-name">{inst.name}</span>
-                        </button>
-                      );
-                    }}
-                  </For>
-                </div>
-              </Show>
+                <span class="dock-cta-sheen" aria-hidden="true" />
+                <Show when={centerMode() === "create"}>
+                  <IconPlus />
+                </Show>
+                <Show when={centerMode() === "stop"}>
+                  <svg viewBox="0 0 24 24" fill="currentColor">
+                    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                  </svg>
+                </Show>
+              </button>
 
-              <div class="dock-pin-actions">
+              <div class="dock-divider" />
+
+              <DockKey screens={["skins"]} target="skins" icon={<IconShirt />} label="Skins" />
+              <DockKey screens={["settings"]} target="settings" icon={<IconSettings />} label="Settings" />
+
+              {/* Dynamic Live Downloads Wing — expands only while active transfers run */}
+              <div class={`dock-dl-wing ${activeDownloadCount() > 0 ? "open" : ""}`}>
+                <div class="dock-divider" />
                 <button
                   type="button"
-                  class="dock-pin-tile dock-pin-tile-manage"
+                  class={`dock-key ${activeScreen() === "downloads" ? "active" : ""}`}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    openPinInstancesModal();
-                  }}
-                  data-tooltip="Manage pins"
+                  onClick={() => setActiveScreen("downloads")}
+                  data-dock-tip={`Active Transfers (${activeDownloadCount()})`}
+                  aria-label="Active Downloads"
                 >
-                  <div class="dock-pin-tile-img">
-                    <IconPlus />
-                  </div>
-                  <span class="dock-pin-tile-name">Manage</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="dock-pin-tile dock-pin-tile-close"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => {
-                    closePinInstancesModal();
-                    setPinSelectorOpen(false);
-                  }}
-                  data-tooltip="Close pins (Esc)"
-                >
-                  <div class="dock-pin-tile-img">
-                    <IconX />
-                  </div>
-                  <span class="dock-pin-tile-name">Close</span>
+                  <IconDownload />
+                  <span class="dl-live-info">{activeDownloadCount()}</span>
                 </button>
               </div>
             </div>
-          </div>
-        </Show>
+          </Show>
+
+          {/* PIN SELECTOR MODE (Ctrl+P) */}
+          <Show when={pinSelectorOpen()}>
+            <div class="pin-shelf">
+              <Show
+                when={pinnedInstances().length > 0}
+                fallback={
+                  <div class="pin-empty-hint">
+                    <span class="pin-empty-title">Pin up to {MAX_PINS} instances</span>
+                    <span class="pin-empty-sub">Quick-launch favorites from the dock</span>
+                  </div>
+                }
+              >
+                <For each={pinnedInstances()}>
+                  {(inst) => {
+                    const iconSrc = () => resolveAssetUrl(inst.icon);
+                    const loader = inst.loader?.type || "vanilla";
+                    const tooltip = `${inst.name} · ${inst.game_version} ${loaderLabel(loader)}`;
+                    return (
+                      <button
+                        type="button"
+                        class={`pin-key loader-${loader}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => openPinned(inst.id)}
+                        data-dock-tip={tooltip}
+                      >
+                        <span class="pin-badge">
+                          <Show
+                            when={iconSrc()}
+                            fallback={inst.name.trim().charAt(0).toUpperCase() || "?"}
+                          >
+                            <img
+                              src={iconSrc()!}
+                              alt=""
+                              draggable={false}
+                              onError={(e) => {
+                                e.currentTarget.style.display = "none";
+                              }}
+                            />
+                          </Show>
+                        </span>
+                        <span class="pin-key-name">{inst.name}</span>
+                      </button>
+                    );
+                  }}
+                </For>
+              </Show>
+
+              <div class="dock-divider" />
+
+              <button
+                type="button"
+                class="dock-key"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => openPinInstancesModal()}
+                data-dock-tip="Manage Pins"
+                aria-label="Manage Pins"
+              >
+                <IconPlus />
+              </button>
+              <button
+                type="button"
+                class="dock-key"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  closePinInstancesModal();
+                  setPinSelectorOpen(false);
+                }}
+                data-dock-tip="Close Pins (Esc)"
+                aria-label="Close Pins"
+              >
+                <IconX />
+              </button>
+            </div>
+          </Show>
+        </div>
       </div>
-    </div>
-  </>
+    </>
   );
 };
 

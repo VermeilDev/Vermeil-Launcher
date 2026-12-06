@@ -65,7 +65,7 @@ export const SelectionDock: Component<SelectionDockProps> = (props) => {
 
       {/* Dismiss / Clear Action */}
       <button
-        class="btn btn--ghost btn--sm"
+        class="btn btn--ghost"
         disabled={props.primaryLoading}
         onClick={() => props.onClear()}
       >

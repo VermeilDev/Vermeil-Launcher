@@ -542,7 +542,7 @@ const OnboardingWizard: Component = () => {
                     <span>{loggingIn() ? "Connecting to Microsoft..." : "Sign in with Microsoft"}</span>
                   </button>
 
-                  <div class="onboarding-or">// OR RESTORE FROM CLOUD</div>
+                  <div class="onboarding-or">OR RESTORE FROM CLOUD</div>
 
                   <Show
                     when={restoringCloud()}
@@ -556,7 +556,7 @@ const OnboardingWizard: Component = () => {
                     }
                   >
                     <button
-                      class="btn btn--secondary onboarding-cloud-btn"
+                      class="btn btn--neutral onboarding-cloud-btn"
                       onClick={handleCancelCloud}
                     >
                       Cancel

@@ -4,12 +4,6 @@
 import { Component, createSignal, createEffect, onCleanup, onMount } from "solid-js";
 import { SkinViewer, IdleAnimation } from "skinview3d";
 import {
-  CylinderGeometry,
-  MeshBasicMaterial,
-  Mesh,
-  Group,
-} from "three";
-import {
   gameRunning,
   activeSkinUrl,
   activeOfflineSkin,
@@ -22,27 +16,28 @@ import { getSkinProfile, readCustomCapeSource, type CustomCape } from "../ipc/co
 import { CapeAnimator, clampRes, clampScale, clampRot } from "../lib/cape";
 import { normalizeHex } from "../lib/color";
 
+export type CharacterLookTarget =
+  | "idle"
+  | "top-left"
+  | "mid-left"
+  | "bottom-left"
+  | "top-right"
+  | "mid-right"
+  | "bottom-right";
+
 interface Props {
   skinUrl?: string | null;
   capeUrl?: string | null;
+  lookTarget?: CharacterLookTarget;
+  /** Resting body yaw in radians (default: -0.26, angled slightly left). */
+  baseYaw?: number;
   class?: string;
-}
-
-function getAccentHex(): number {
-  try {
-    const raw = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim();
-    if (raw.startsWith("#")) {
-      return parseInt(raw.slice(1), 16);
-    }
-  } catch {}
-  return 0x8b5cf6;
 }
 
 const CharacterStage: Component<Props> = (props) => {
   let canvasRef: HTMLCanvasElement | undefined;
   let containerRef: HTMLDivElement | undefined;
   let viewer: SkinViewer | undefined;
-  let rimMesh: Mesh<CylinderGeometry, MeshBasicMaterial> | undefined;
   const [viewerReady, setViewerReady] = createSignal(false);
   let capeAnimator: CapeAnimator | undefined;
   let animatorCapeId: string | null = null;
@@ -189,38 +184,112 @@ const CharacterStage: Component<Props> = (props) => {
       width,
       height,
       skin: undefined,
+      enableControls: false,
     });
 
+    viewer.controls.enabled = false;
     viewer.controls.enableZoom = false;
     viewer.controls.enablePan = false;
-    viewer.controls.enableRotate = true;
+    viewer.controls.enableRotate = false;
 
-    // Framing: 0.74 zoom delivers a bold, heroic, and detailed player model
-    // with comfortable margins around both the head and the hexagonal podium
-    viewer.playerObject.rotation.y = -0.28;
-    viewer.zoom = 0.74;
+    // Portrait telephoto FOV (36°) with full-body close framing (head to boots, zero clipping).
+    viewer.fov = 36;
+    viewer.zoom = 0.90;
 
-    // Hexagonal figurine pedestal under the model (identical to Skins screen).
-    // Base sitting at y = -17.0 and rim at y = -16.1 just touching the foot plane (-16).
-    const platform = new Group();
-    const base = new Mesh(
-      new CylinderGeometry(7, 8, 1.5, 6),
-      new MeshBasicMaterial({ color: 0x1d1b24 }),
+    // Match the Home hero 3D floor grid's elevated camera angle (~8° downward gaze)
+    // so the standing character and receding floor plane share the exact same 3D perspective.
+    const camDist = viewer.camera.position.length();
+    const camPitch = 0.14;
+    viewer.camera.position.set(
+      0,
+      Math.sin(camPitch) * camDist,
+      Math.cos(camPitch) * camDist,
     );
-    base.position.y = -17.0;
+    viewer.camera.lookAt(0, 0, 0);
 
-    rimMesh = new Mesh(
-      new CylinderGeometry(8.2, 8.2, 0.3, 6),
-      new MeshBasicMaterial({ color: getAccentHex() }),
-    );
-    rimMesh.position.y = -16.1;
+    // Gentle key-light offset gives crisp 3D depth across the 3/4 face & shoulders.
+    viewer.globalLight.intensity = 2.45;
+    viewer.cameraLight.intensity = 1.05;
+    viewer.cameraLight.position.set(10, 12, 16);
 
-    platform.add(base);
-    platform.add(rimMesh);
-    viewer.scene.add(platform);
+    const baseBodyYaw = props.baseYaw ?? -0.26;
+    const idleHeadYaw = baseBodyYaw < 0 ? 0.14 : baseBodyYaw > 0 ? -0.14 : 0;
+    let curYaw = idleHeadYaw;
+    let curPitch = -0.02;
+    let curBodyOffset = 0;
+    let velYaw = 0;
+    let velPitch = 0;
+    let velBody = 0;
+    let lastNow = performance.now();
+    const STIFFNESS = 64;
+    const DAMPING = 2 * Math.sqrt(STIFFNESS);
 
-    // Continuous idle breathing animation
-    viewer.animation = new IdleAnimation();
+    // Continuous idle breathing + critically-damped spring head-tracking.
+    // NOTE: Setting `viewer.animation` resets `playerObject.position` and `playerObject.rotation`
+    // to (0,0,0), so framing offsets MUST live on `playerWrapper` instead.
+    const idle = new IdleAnimation();
+    idle.addAnimation((player, progress) => {
+      const now = performance.now();
+      const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.05);
+      lastNow = now;
+      const breath = Math.sin(progress * 1.4);
+
+      const target = props.lookTarget ?? "idle";
+      let goalYaw = idleHeadYaw + Math.sin(progress * 0.7) * 0.035;
+      let goalPitch = -0.02 + breath * 0.015;
+      let goalBodyOffset = 0;
+
+      if (target === "top-left") {
+        goalYaw = -0.36;
+        goalPitch = -0.02;
+        goalBodyOffset = -0.07;
+      } else if (target === "mid-left") {
+        goalYaw = -0.38;
+        goalPitch = 0.16;
+        goalBodyOffset = -0.08;
+      } else if (target === "bottom-left") {
+        goalYaw = -0.34;
+        goalPitch = 0.32;
+        goalBodyOffset = -0.06;
+      } else if (target === "top-right") {
+        goalYaw = 0.32;
+        goalPitch = -0.04;
+        goalBodyOffset = 0.06;
+      } else if (target === "mid-right") {
+        goalYaw = 0.35;
+        goalPitch = 0.10;
+        goalBodyOffset = 0.07;
+      } else if (target === "bottom-right") {
+        goalYaw = 0.32;
+        goalPitch = 0.24;
+        goalBodyOffset = 0.06;
+      }
+
+      if (dt > 0) {
+        velYaw += (STIFFNESS * (goalYaw - curYaw) - DAMPING * velYaw) * dt;
+        velPitch += (STIFFNESS * (goalPitch - curPitch) - DAMPING * velPitch) * dt;
+        velBody += (STIFFNESS * (goalBodyOffset - curBodyOffset) - DAMPING * velBody) * dt;
+        curYaw += velYaw * dt;
+        curPitch += velPitch * dt;
+        curBodyOffset += velBody * dt;
+      }
+
+      player.skin.head.rotation.y = curYaw;
+      player.skin.head.rotation.x = curPitch;
+      player.skin.leftArm.rotation.x = 0.08 + breath * 0.02;
+      player.skin.rightArm.rotation.x = -0.09 - breath * 0.02;
+
+      if (viewer) {
+        viewer.playerWrapper.rotation.y = baseBodyYaw + curBodyOffset;
+      }
+    });
+    viewer.animation = idle;
+
+    // Full-body framing on playerWrapper (immune to animation resets):
+    // Skin spans y = -16 (feet) to +16.5 (outer head layer). Centered at y = 0.2
+    // keeps clean headroom above tall hats and full boots resting cleanly on the floor.
+    viewer.playerWrapper.position.y = 0.2;
+    viewer.playerWrapper.rotation.y = baseBodyYaw;
 
     computeCanvasSize();
     const ro = new ResizeObserver(computeCanvasSize);
@@ -237,13 +306,6 @@ const CharacterStage: Component<Props> = (props) => {
       viewer?.dispose();
       viewer = undefined;
     });
-  });
-
-  // Keep rim mesh accent color synchronized with dynamic themes
-  createEffect(() => {
-    if (!rimMesh) return;
-    const color = getAccentHex();
-    rimMesh.material.color.setHex(color);
   });
 
   // Re-load skin when reactive dependencies change
@@ -286,7 +348,7 @@ const CharacterStage: Component<Props> = (props) => {
     <div
       ref={containerRef}
       class={`character-stage-container ${props.class ?? ""}`}
-      aria-label="Interactive 3D character, click and drag to rotate"
+      aria-label="Player character preview"
     >
       <canvas ref={canvasRef} class="character-stage-canvas" />
     </div>

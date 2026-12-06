@@ -45,7 +45,7 @@ const CHANNELS: Array<{ key: keyof Rgb; name: string }> = [
  * first colour is the app accent, so the default suggestion is on-brand.
  */
 const PRESETS = [
-  "#8b5cf6", "#2b2740", "#15141a", "#3d3a47", "#6b6577", "#a8a3b5", "#d9d5e0", "#f2f0f5",
+  "#8270f5", "#2b2740", "#15141a", "#3d3a47", "#6b6577", "#a8a3b5", "#d9d5e0", "#f2f0f5",
   "#c0453f", "#c97b3c", "#c9a63c", "#5f9e4a", "#3f9e8c", "#3f7ac9", "#7b4fc9", "#b8478f",
 ];
 

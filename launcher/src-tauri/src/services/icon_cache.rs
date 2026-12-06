@@ -185,6 +185,33 @@ pub async fn cache_icon_bytes(bytes: &[u8], ext: &str) -> Option<String> {
     Some(clean_path_string(&path))
 }
 
+/// Validate a stored `local_icon_path` field in place.
+///
+/// Clears the path to `None` and returns `true` if it is a legacy inline `data:` URI
+/// or a local filesystem path whose file no longer exists on disk (e.g. after a cache purge).
+/// Remote URLs (`http://`, `https://`, `asset:`) and existing local files are preserved.
+pub fn sanitize_local_icon_path(slot: &mut Option<String>) -> bool {
+    let should_clear = match slot.as_deref() {
+        Some(path) => {
+            let trimmed = path.trim();
+            trimmed.is_empty()
+                || trimmed.starts_with("data:")
+                || (!trimmed.starts_with("http://")
+                    && !trimmed.starts_with("https://")
+                    && !trimmed.starts_with("asset:")
+                    && !std::path::Path::new(trimmed).exists())
+        }
+        None => false,
+    };
+
+    if should_clear {
+        *slot = None;
+        true
+    } else {
+        false
+    }
+}
+
 /// Persist an instance's icon into the instance's own durable folder (`<instance_dir>/icon.<ext>`).
 ///
 /// If `source_icon` is a local file (e.g. from the volatile cache or an extracted archive),
@@ -279,6 +306,28 @@ mod tests {
 
         let result = persist_instance_icon(Some(remote.clone()), &inst_dir);
         assert_eq!(result, remote);
+        let _ = std::fs::remove_dir_all(&temp);
+    }
+
+    #[test]
+    fn test_sanitize_local_icon_path_clears_missing_and_preserves_existing() {
+        let temp = std::env::temp_dir().join(format!("vermeil_test_san_{}", uuid::Uuid::new_v4()));
+        let _ = std::fs::create_dir_all(&temp);
+        let existing = temp.join("ok.webp");
+        std::fs::write(&existing, b"webp").unwrap();
+
+        let mut ok_slot = Some(existing.to_string_lossy().to_string());
+        assert!(!sanitize_local_icon_path(&mut ok_slot));
+        assert!(ok_slot.is_some());
+
+        let mut missing_slot = Some(temp.join("gone.webp").to_string_lossy().to_string());
+        assert!(sanitize_local_icon_path(&mut missing_slot));
+        assert!(missing_slot.is_none());
+
+        let mut remote_slot = Some("https://cdn.modrinth.com/icon.webp".to_string());
+        assert!(!sanitize_local_icon_path(&mut remote_slot));
+        assert!(remote_slot.is_some());
+
         let _ = std::fs::remove_dir_all(&temp);
     }
 }

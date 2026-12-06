@@ -2,8 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Component, createSignal, createResource, createEffect, onCleanup, onMount, Show, For } from "solid-js";
-import { account, refetchAccount, showToast, refreshActiveSkin, setActiveSkinUrl, activeCape, setActiveCape, refreshActiveCape, getDummySkinDataUrl, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, setDockHidden, setActiveScreen, currentTheme } from "../App";
-import { getThemeDefinition } from "../lib/theme";
+import { account, refetchAccount, showToast, refreshActiveSkin, setActiveSkinUrl, activeCape, setActiveCape, refreshActiveCape, getDummySkinDataUrl, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, setDockHidden, setActiveScreen } from "../App";
 import {
   getSkinProfile,
   uploadSkin,
@@ -30,10 +29,11 @@ import {
 } from "../ipc/commands";
 import { SkinViewer, IdleAnimation, PlayerObject } from "skinview3d";
 import {
-  CylinderGeometry,
+  CircleGeometry,
+  CanvasTexture,
+  DoubleSide,
   MeshBasicMaterial,
   Mesh,
-  Group,
 } from "three";
 import {
   IconUpload,
@@ -43,7 +43,6 @@ import {
   IconMinus,
   IconEdit,
   IconX,
-  IconCheck,
   IconRotateCcw,
   IconMaximize2,
   IconMinimize2,
@@ -63,6 +62,7 @@ import {
   ANIMATED_MAX_RES,
 } from "../lib/cape";
 import { normalizeHex } from "../lib/color";
+import { initVoxelEmbers } from "../lib/embers";
 
 /**
  * Idle animation with a subtle elytra breath.
@@ -138,284 +138,6 @@ const [ingameEnabled, setIngameEnabled] = createSignal(
 );
 let ingameStateLoaded = false;
 
-/**
- * Read a CSS variable from document.documentElement or fall back to a known theme value.
- */
-const getThemeHex = (varName: string, fallback: string): string => {
-  try {
-    const val = getComputedStyle(document.documentElement).getPropertyValue(varName).trim();
-    if (val.startsWith("#")) return val;
-  } catch {}
-  return fallback;
-};
-
-/**
- * High-performance square voxel ember particle background for the Character Studio.
- * Features 3 depth parallax tiers, vertical edge fading, and responsive cursor repulsion.
- */
-function initStageParticles(canvas: HTMLCanvasElement, container: HTMLElement): () => void {
-  const reduceMotion = typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  if (reduceMotion) return () => {};
-
-  const ctx = canvas.getContext("2d", { alpha: true });
-  if (!ctx) return () => {};
-
-  let W = 0;
-  let H = 0;
-  let raf = 0;
-  const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-
-  const COUNT = 85;
-  const getThemeParticleColors = (): string[] => {
-    try {
-      const theme = currentTheme();
-      const def = getThemeDefinition(theme);
-      const accent = getThemeHex("--accent", def.primaryColor);
-      if (accent.startsWith("#")) {
-        const hex = accent.replace("#", "");
-        const r = parseInt(hex.substring(0, 2), 16);
-        const g = parseInt(hex.substring(2, 4), 16);
-        const b = parseInt(hex.substring(4, 6), 16);
-        if (!isNaN(r) && !isNaN(g) && !isNaN(b)) {
-          return [
-            `${r}, ${g}, ${b}`,
-            `${Math.min(255, Math.round(r * 1.15))}, ${Math.min(255, Math.round(g * 1.15))}, ${Math.min(255, Math.round(b * 1.15))}`,
-            `${Math.max(0, Math.round(r * 0.85))}, ${Math.max(0, Math.round(g * 0.85))}, ${Math.max(0, Math.round(b * 0.85))}`,
-          ];
-        }
-      }
-    } catch {}
-    return [
-      "139, 92, 246",
-      "168, 85, 247",
-      "192, 132, 252",
-    ];
-  };
-  const GOLD_COLS = [
-    "250, 204, 21",  // Warm bright gold
-    "251, 191, 36",  // Radiant amber
-    "245, 158, 11",  // Deep honey amber
-    "253, 224, 71",  // Incandescent yellow spark
-    "254, 240, 138", // White-gold shimmer
-  ];
-
-  interface VoxelEmber {
-    x: number;
-    y: number;
-    sz: number;
-    vx: number;
-    vy: number;
-    bvx: number;
-    bvy: number;
-    baseAlpha: number;
-    layer: number;
-    col: string;
-    isGold: boolean;
-    flickerPhase: number;
-    flickerSpeed: number;
-  }
-
-  const pickColor = (): { col: string; isGold: boolean } => {
-    const isGold = Math.random() < 0.32;
-    const themeCols = getThemeParticleColors();
-    const col = isGold
-      ? GOLD_COLS[Math.floor(Math.random() * GOLD_COLS.length)]
-      : themeCols[Math.floor(Math.random() * themeCols.length)];
-    return { col, isGold };
-  };
-
-  const makePt = (initial = false): VoxelEmber => {
-    // 3 depth layers: 0 (distant), 1 (midground), 2 (foreground)
-    const roll = Math.random();
-    let layer = 1;
-    let sz = 3;
-    let vy = rnd(-0.20, -0.38);
-    let vx = rnd(-0.08, 0.08);
-    let baseAlpha = rnd(0.35, 0.55);
-
-    if (roll < 0.45) {
-      // Distant layer: smaller, slower, softer
-      layer = 0;
-      sz = 2;
-      vy = rnd(-0.10, -0.22);
-      vx = rnd(-0.05, 0.05);
-      baseAlpha = rnd(0.20, 0.38);
-    } else if (roll > 0.78) {
-      // Foreground layer: larger, faster, bolder
-      layer = 2;
-      sz = Math.random() > 0.5 ? 4 : 5;
-      vy = rnd(-0.38, -0.65);
-      vx = rnd(-0.12, 0.12);
-      baseAlpha = rnd(0.55, 0.80);
-    }
-
-    const { col, isGold } = pickColor();
-    // Warm gold embers receive a slight brightness boost to read as incandescent sparks
-    if (isGold) {
-      baseAlpha = Math.min(0.88, baseAlpha * 1.2);
-    }
-
-    return {
-      x: rnd(0, W || 400),
-      y: initial ? rnd(0, H || 500) : (H || 500) + rnd(4, 20),
-      sz,
-      vx,
-      vy,
-      bvx: vx,
-      bvy: vy,
-      baseAlpha,
-      layer,
-      col,
-      isGold,
-      flickerPhase: rnd(0, Math.PI * 2),
-      flickerSpeed: rnd(0.02, 0.06),
-    };
-  };
-
-  const pts: VoxelEmber[] = [];
-
-  const resize = () => {
-    const rect = container.getBoundingClientRect();
-    const oldW = W;
-    const oldH = H;
-    W = rect.width;
-    H = rect.height;
-    if (W <= 0 || H <= 0) return;
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    canvas.width = Math.round(W * dpr);
-    canvas.height = Math.round(H * dpr);
-    canvas.style.width = `${W}px`;
-    canvas.style.height = `${H}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-    // If particles were initialized before layout measurement, distribute across canvas
-    if (oldW <= 0 || oldH <= 0) {
-      for (const p of pts) {
-        p.x = rnd(0, W);
-        p.y = rnd(0, H);
-      }
-    }
-  };
-
-  resize();
-  for (let i = 0; i < COUNT; i++) {
-    pts.push(makePt(true));
-  }
-
-  const ro = new ResizeObserver(() => {
-    resize();
-  });
-  ro.observe(container);
-
-  // Mouse repulsion
-  const REPEL_RADIUS = 125;
-  const REPEL_FORCE = 0.88;
-  let mouseX = -9999;
-  let mouseY = -9999;
-  let mouseActive = false;
-
-  const onPointerMove = (e: PointerEvent) => {
-    if (e.pointerType === "touch") return;
-    const rect = container.getBoundingClientRect();
-    mouseX = e.clientX - rect.left;
-    mouseY = e.clientY - rect.top;
-    mouseActive = true;
-  };
-
-  const onPointerLeave = () => {
-    mouseActive = false;
-  };
-
-  container.addEventListener("pointermove", onPointerMove, { passive: true });
-  container.addEventListener("pointerleave", onPointerLeave, { passive: true });
-
-  const frame = () => {
-    if (W <= 0 || H <= 0) {
-      raf = requestAnimationFrame(frame);
-      return;
-    }
-
-    ctx.clearRect(0, 0, W, H);
-
-    for (const p of pts) {
-      if (mouseActive) {
-        const dx = p.x - mouseX;
-        const dy = p.y - mouseY;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < REPEL_RADIUS && dist > 0.01) {
-          const layerMultiplier = 0.75 + p.layer * 0.35;
-          const push = (1 - dist / REPEL_RADIUS) * REPEL_FORCE * layerMultiplier;
-          p.vx += (dx / dist) * push;
-          p.vy += (dy / dist) * push;
-        }
-      }
-
-      // Ease back toward base lazy drift
-      p.vx += (p.bvx - p.vx) * 0.035;
-      p.vy += (p.bvy - p.vy) * 0.035;
-
-      p.x += p.vx;
-      p.y += p.vy;
-
-      // Wrap-around
-      if (p.y < -12) {
-        p.y = H + rnd(4, 16);
-        p.x = rnd(0, W);
-        // Refresh color choice on re-wrap to maintain even, dynamic distribution
-        const fresh = pickColor();
-        p.col = fresh.col;
-        p.isGold = fresh.isGold;
-      }
-      if (p.x < -12) p.x = W + 12;
-      if (p.x > W + 12) p.x = -12;
-
-      // Edge fading: fade in smoothly near bottom, fade out near top
-      let edgeFade = 1;
-      if (p.y > H - 50) {
-        edgeFade = Math.max(0, (H - p.y) / 50);
-      } else if (p.y < 50) {
-        edgeFade = Math.max(0, p.y / 50);
-      }
-
-      // Subtle atmospheric shimmer
-      p.flickerPhase += p.flickerSpeed;
-      const shimmer = 1 + Math.sin(p.flickerPhase) * 0.14;
-      const alpha = Math.min(1, Math.max(0, p.baseAlpha * edgeFade * shimmer));
-      if (alpha <= 0.01) continue;
-
-      const sz = p.sz;
-      // Snapped to integer pixels for crisp square voxel edges
-      const px = Math.round(p.x - sz / 2);
-      const py = Math.round(p.y - sz / 2);
-
-      ctx.fillStyle = `rgba(${p.col},${alpha.toFixed(3)})`;
-      ctx.fillRect(px, py, sz, sz);
-    }
-
-    raf = requestAnimationFrame(frame);
-  };
-
-  raf = requestAnimationFrame(frame);
-
-  const onVisibilityChange = () => {
-    if (document.hidden) {
-      if (raf) cancelAnimationFrame(raf);
-      raf = 0;
-    } else if (!raf) {
-      raf = requestAnimationFrame(frame);
-    }
-  };
-  document.addEventListener("visibilitychange", onVisibilityChange);
-
-  return () => {
-    if (raf) cancelAnimationFrame(raf);
-    document.removeEventListener("visibilitychange", onVisibilityChange);
-    ro.disconnect();
-    container.removeEventListener("pointermove", onPointerMove);
-    container.removeEventListener("pointerleave", onPointerLeave);
-  };
-}
-
 const Skins: Component = () => {
   const isOfflineAccount = () => !account();
   const [loggingIn, setLoggingIn] = createSignal(false);
@@ -486,8 +208,43 @@ const Skins: Component = () => {
     return undefined;
   };
 
-  // Zen mode: hides side panels for an unobstructed character showcase view.
+  // Zen mode: hides floating HUD & drawer for an unobstructed character showcase view.
   const [zenMode, setZenMode] = createSignal(false);
+  const [lockerTab, setLockerTab] = createSignal<"skins" | "capes">("skins");
+
+  const activeSkinName = () => {
+    const skins = localSkins() ?? [];
+    if (isOfflineAccount()) {
+      return activeOfflineSkin()?.name || "Local Skin";
+    }
+    const p = profile();
+    const active = p?.skins.find((s) => s.state === "ACTIVE") ?? p?.skins[0];
+    if (active) {
+      const match = skins.find((s) => s.texture === active.texture);
+      if (match) return match.name;
+    }
+    return account()?.name || "Active Skin";
+  };
+
+  const activeCapeName = () => {
+    const cid = activeCustomCapeId();
+    if (cid) {
+      const custom = (customCapes() ?? []).find((c) => c.id === cid);
+      if (custom) return custom.name;
+    }
+    const mojangActive = profile()?.capes.find((c) => c.state === "ACTIVE");
+    if (mojangActive) return mojangActive.alias;
+    return "No Cape";
+  };
+
+  const onStripWheel = (e: WheelEvent) => {
+    const el = e.currentTarget as HTMLDivElement;
+    if (el.scrollWidth <= el.clientWidth) return;
+    if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) {
+      e.preventDefault();
+      el.scrollLeft += e.deltaY;
+    }
+  };
 
   // Canvas crossfade flag — toggles a brief opacity drop while a new texture
   // loads so the swap reads as a soft transition, not a hard cut.
@@ -498,8 +255,8 @@ const Skins: Component = () => {
   let particleCanvas: HTMLCanvasElement | undefined;
   let viewer: SkinViewer | undefined;
   let stageEl: HTMLDivElement | undefined;
-  let baseMaterial: MeshBasicMaterial | undefined;
-  let rimMaterial: MeshBasicMaterial | undefined;
+  let shadowMaterial: MeshBasicMaterial | undefined;
+  let shadowTexture: CanvasTexture | undefined;
 
   // Manual zoom for the player model. skinview3d's `zoom` is a camera-distance
   // factor (higher = closer / bigger model). We keep wheel-zoom off the
@@ -518,7 +275,33 @@ const Skins: Component = () => {
   };
   const zoomIn = () => applyZoom(zoomLevel() + ZOOM_STEP);
   const zoomOut = () => applyZoom(zoomLevel() - ZOOM_STEP);
-  const resetZoom = () => applyZoom(ZOOM_DEFAULT);
+  const resetCamera = () => {
+    setZoomLevel(ZOOM_DEFAULT);
+    if (!viewer) return;
+    viewer.controls.reset();
+    viewer.controls.target.set(0, 0, 0);
+    viewer.resetCameraPose();
+    viewer.zoom = ZOOM_DEFAULT;
+    viewer.controls.update();
+  };
+
+  // Smooth continuous head-tracking across the wardrobe/capes strip (no gap flicker)
+  let lockerLook: { active: boolean; normX: number } = { active: false, normX: 0 };
+  const onDrawerPointerMove = (e: PointerEvent) => {
+    const inStrip = Boolean((e.target as HTMLElement | null)?.closest(".locker-strip"));
+    if (!inStrip || !stageEl) {
+      lockerLook.active = false;
+      return;
+    }
+    const stageRect = stageEl.getBoundingClientRect();
+    const sx = stageRect.left + stageRect.width / 2;
+    const normX = Math.max(-1, Math.min(1, (e.clientX - sx) / Math.max(180, stageRect.width * 0.36)));
+    lockerLook.active = true;
+    lockerLook.normX = normX;
+  };
+  const onDrawerPointerLeave = () => {
+    lockerLook.active = false;
+  };
   const onStageWheel = (e: WheelEvent) => {
     e.preventDefault();
     // deltaY > 0 = scroll down = zoom out. Scale by a small factor for a
@@ -587,10 +370,18 @@ const Skins: Component = () => {
   const computeCanvasSize = () => {
     if (!viewer || !stageEl) return;
     const rect = stageEl.getBoundingClientRect();
-    const h = Math.min(rect.height * 0.96, 880);
-    const w = Math.min(rect.width, h * 0.8);
+    const drawerReserve = zenMode() ? 0 : 185;
+    const availH = Math.max(280, rect.height - drawerReserve);
+    const h = Math.min(availH * 1.02, 860);
+    const w = Math.min(rect.width, h * 0.92);
     if (h > 0 && w > 0) viewer.setSize(Math.round(w), Math.round(h));
   };
+
+  createEffect(() => {
+    zenMode();
+    // Re-fit canvas smoothly whenever Zen mode toggles the bottom drawer.
+    requestAnimationFrame(computeCanvasSize);
+  });
 
   onMount(() => {
     if (!viewerCanvas) return;
@@ -600,46 +391,77 @@ const Skins: Component = () => {
       height: 520,
       skin: undefined,
     });
-    viewer.animation = new IdleElytraAnimation();
+    const anim = new IdleElytraAnimation();
+    // Critically-damped 2nd-order spring for silky, flicker-free head tracking
+    let curYaw = 0;
+    let curPitch = 0;
+    let velYaw = 0;
+    let velPitch = 0;
+    let lastNow = performance.now();
+    const STIFFNESS = 64;
+    const DAMPING = 2 * Math.sqrt(STIFFNESS); // zeta = 1.0 (zero overshoot)
+
+    anim.addAnimation((player) => {
+      const now = performance.now();
+      const dt = Math.min(Math.max((now - lastNow) / 1000, 0), 0.05);
+      lastNow = now;
+
+      let goalYaw = 0;
+      let goalPitch = 0;
+      if (lockerLook.active && !zenMode()) {
+        const facingFront = !viewer || viewer.camera.position.z >= -4;
+        if (facingFront) {
+          goalYaw = Math.max(-0.54, Math.min(0.54, lockerLook.normX * 0.50));
+          goalPitch = 0.32;
+        } else {
+          // Looking at the back (e.g. inspecting capes): glance subtly over the shoulder
+          goalYaw = Math.max(-0.56, Math.min(0.56, -lockerLook.normX * 0.50));
+          goalPitch = 0.22;
+        }
+      }
+
+      if (dt > 0) {
+        velYaw += (STIFFNESS * (goalYaw - curYaw) - DAMPING * velYaw) * dt;
+        velPitch += (STIFFNESS * (goalPitch - curPitch) - DAMPING * velPitch) * dt;
+        curYaw += velYaw * dt;
+        curPitch += velPitch * dt;
+      }
+
+      player.skin.head.rotation.y = curYaw;
+      player.skin.head.rotation.x = curPitch;
+    });
+    viewer.animation = anim;
     viewer.controls.enableZoom = false;
-    // Zoom out from the default (0.9) so the full model — plus the pedestal
-    // below the feet — fits with margin. At 0.9 the model nearly fills the
-    // canvas height, so rotating it (arms/legs swinging out) or the added
-    // platform clipped at the frame edges. The manual zoom controls let the
-    // user push in past this; ZOOM_DEFAULT leaves comfortable headroom at
-    // every angle as the starting framing.
+    // Zoom out from the default (0.9) so the full model fits with comfortable headroom.
     viewer.zoom = zoomLevel();
+    viewer.controls.saveState();
 
-    // Hexagonal figurine pedestal under the model. Two stacked discs:
-    // a chunky dark base and a thinner accent rim sitting on top.
-    //
-    // Coordinate system (traced from skinview3d's PlayerObject): the skin is
-    // offset +8 inside the player, legs sit at y=-12 and extend ~12 units
-    // down, so the FEET BOTTOM lands at scene Y ≈ -16. Y=0 is chest/waist
-    // height (which is why a platform at y≈0 floated at the chest). Place the
-    // pedestal so the rim's top surface meets the foot plane at -16.
-    const theme = currentTheme();
-    const def = getThemeDefinition(theme);
-    const accent = getThemeHex("--accent", def.primaryColor);
-    const panel = getThemeHex("--surface-panel", "#1d1b24");
+    // Clean frameless studio floor: only a subtle, natural black contact shadow
+    // right beneath the boots (scene Y ≈ -16 in skinview3d's PlayerObject space).
+    const size = 128;
+    const c = document.createElement("canvas");
+    c.width = size;
+    c.height = size;
+    const ctx2d = c.getContext("2d")!;
+    const g = ctx2d.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    g.addColorStop(0.0, "rgba(0, 0, 0, 0.62)");
+    g.addColorStop(0.42, "rgba(0, 0, 0, 0.28)");
+    g.addColorStop(0.74, "rgba(0, 0, 0, 0.06)");
+    g.addColorStop(1.0, "rgba(0, 0, 0, 0)");
+    ctx2d.fillStyle = g;
+    ctx2d.fillRect(0, 0, size, size);
 
-    const platform = new Group();
-    baseMaterial = new MeshBasicMaterial({ color: panel });
-    const base = new Mesh(
-      // radiusTop, radiusBottom, height, 6 sides for a chunky hex pedestal
-      new CylinderGeometry(7, 8, 1.5, 6),
-      baseMaterial,
-    );
-    base.position.y = -17.0; // top surface at -16.25, just below the feet
-    rimMaterial = new MeshBasicMaterial({ color: accent });
-    const rim = new Mesh(
-      new CylinderGeometry(8.2, 8.2, 0.3, 6),
-      rimMaterial,
-    );
-    rim.position.y = -16.1; // sits on the base, top surface ≈ foot plane (-16)
-    platform.add(base);
-    platform.add(rim);
-    viewer.scene.add(platform);
+    shadowTexture = new CanvasTexture(c);
+    shadowMaterial = new MeshBasicMaterial({
+      map: shadowTexture,
+      transparent: true,
+      depthWrite: false,
+      side: DoubleSide,
+    });
+    const shadowMesh = new Mesh(new CircleGeometry(8.4, 48), shadowMaterial);
+    shadowMesh.rotation.x = -Math.PI / 2;
+    shadowMesh.position.y = -16.03;
+    viewer.scene.add(shadowMesh);
 
     computeCanvasSize();
     const ro = new ResizeObserver(computeCanvasSize);
@@ -647,24 +469,18 @@ const Skins: Component = () => {
     onCleanup(() => ro.disconnect());
 
     if (particleCanvas && stageEl) {
-      const destroyParticles = initStageParticles(particleCanvas, stageEl);
+      const destroyParticles = initVoxelEmbers(particleCanvas, stageEl, {
+        count: 85,
+        vpX: 0.5,
+        vpY: 0.48,
+        floorOrigin: true,
+      });
       onCleanup(destroyParticles);
     }
   });
 
-  // Dynamically synchronize the 3D pedestal base and accent rim with the active theme.
-  createEffect(() => {
-    const theme = currentTheme();
-    if (!baseMaterial || !rimMaterial) return;
-    const def = getThemeDefinition(theme);
-    const accent = getThemeHex("--accent", def.primaryColor);
-    const panel = getThemeHex("--surface-panel", "#1d1b24");
-    rimMaterial.color.set(accent);
-    baseMaterial.color.set(panel);
-  });
-
   // Auto-hide the floating dock while on the Skins screen so the Character Studio
-  // and pedestal remain unobstructed. Reveals when the cursor nears bottom.
+  // stays unobstructed. Reveals when the cursor nears bottom.
   createEffect(() => {
     setDockHidden(true);
   });
@@ -672,10 +488,10 @@ const Skins: Component = () => {
 
   onCleanup(() => {
     stopCapeAnimation();
-    baseMaterial?.dispose();
-    rimMaterial?.dispose();
-    baseMaterial = undefined;
-    rimMaterial = undefined;
+    shadowMaterial?.dispose();
+    shadowTexture?.dispose();
+    shadowMaterial = undefined;
+    shadowTexture = undefined;
     viewer?.dispose();
     viewer = undefined;
   });
@@ -1367,47 +1183,212 @@ const Skins: Component = () => {
         onChange={handleFileSelected}
       />
 
-      <div class="skins-studio" classList={{ "zen-mode": zenMode() }}>
-        {/* Left Panel: Wardrobe & Local Skins */}
-        <div class="skins-panel skins-panel-wardrobe">
-          <div class="skins-panel-header">
-            <div class="skins-panel-title-wrap">
-              <span class="card-section-tag tag-settings-skins">WARDROBE</span>
-              <span class="skins-count-badge">{(localSkins() ?? []).length}</span>
+      <div class="locker-studio" classList={{ "zen-mode": zenMode() }}>
+        {/* Full-Bleed Atmospheric 3D Stage (Starfield + Pedestal + 3D Character) */}
+        <div class="locker-stage" ref={stageEl} onWheel={onStageWheel}>
+          <canvas
+            ref={particleCanvas}
+            class="skins-particle-canvas"
+            aria-hidden="true"
+          />
+          <canvas
+            ref={viewerCanvas}
+            class="skins-hero-canvas"
+            classList={{ fading: canvasFading() }}
+          />
+        </div>
+
+        {/* Top-Left Floating Identity & Arm Model HUD */}
+        <div class="locker-hud-left locker-hud-hide">
+          <div class="locker-glass-pill locker-identity-pill">
+            <div class="locker-id-text">
+              <div class="locker-id-name">{activeSkinName()}</div>
+              <div class="locker-id-sub">
+                {variant() === "SLIM" ? "Slim 3px" : "Classic 4px"} · {activeCapeName()}
+              </div>
             </div>
-            <div class="skins-panel-actions">
+            <div class="segmented">
               <button
-                class="skins-mini-btn tip-below"
-                data-tip="Sync from Crafty.gg"
-                onClick={handleSyncHistory}
+                type="button"
+                class={`seg-btn ${variant() === "CLASSIC" ? "active" : ""}`}
                 disabled={busy() !== null}
+                onClick={() => handleVariantSwitch("CLASSIC")}
               >
-                <IconReload class={busy() === "sync" ? "icon-spin" : undefined} />
-                <span>{busy() === "sync" ? "Syncing…" : "Sync"}</span>
+                Classic
               </button>
               <button
-                class="skins-mini-btn"
-                onClick={handleUpload}
+                type="button"
+                class={`seg-btn ${variant() === "SLIM" ? "active" : ""}`}
                 disabled={busy() !== null}
+                onClick={() => handleVariantSwitch("SLIM")}
               >
-                <IconUpload />
-                <span>{busy() === "upload" ? "Importing…" : "Import"}</span>
+                Slim
               </button>
             </div>
           </div>
+        </div>
 
-          <div class="skins-panel-body">
+        {/* Top-Right Floating Studio Controls & Zen Mode HUD */}
+        <div class="locker-hud-right">
+          <div class="locker-glass-pill locker-hud-hide">
+            <div class="segmented">
+              <button
+                type="button"
+                class={`seg-btn ${!showElytra() ? "active" : ""}`}
+                onClick={() => setShowElytra(false)}
+              >
+                Cape
+              </button>
+              <button
+                type="button"
+                class={`seg-btn ${showElytra() ? "active" : ""}`}
+                onClick={() => setShowElytra(true)}
+              >
+                Elytra
+              </button>
+            </div>
+
+            <div class="locker-hud-sep" />
+
+            <button
+              type="button"
+              class="btn btn--sm btn--icon tip-below"
+              onClick={zoomOut}
+              disabled={zoomLevel() <= ZOOM_MIN}
+              data-tip="Zoom out"
+              aria-label="Zoom out"
+            >
+              <IconMinus />
+            </button>
+            <button
+              type="button"
+              class="btn btn--sm btn--icon tip-below"
+              onClick={zoomIn}
+              disabled={zoomLevel() >= ZOOM_MAX}
+              data-tip="Zoom in"
+              aria-label="Zoom in"
+            >
+              <IconPlus />
+            </button>
+            <button
+              type="button"
+              class="btn btn--sm btn--icon tip-below"
+              onClick={resetCamera}
+              data-tip="Reset camera"
+              aria-label="Reset camera"
+            >
+              <IconRotateCcw />
+            </button>
+
+            <div class="locker-hud-sep" />
+
+            <button
+              type="button"
+              class="btn btn--sm btn--icon tip-below tip-right"
+              onClick={handleRefresh}
+              disabled={busy() !== null}
+              data-tip="Refresh profile"
+              aria-label="Refresh profile"
+            >
+              <IconReload class={busy() === "refresh" ? "icon-spin" : undefined} />
+            </button>
+            <button
+              type="button"
+              class="btn btn--sm tip-below tip-right"
+              onClick={handleReset}
+              disabled={busy() !== null}
+              data-tip="Reset to default skin"
+            >
+              Reset Skin
+            </button>
+          </div>
+
+          <div class="locker-glass-pill">
+            <button
+              type="button"
+              class={`btn btn--sm ${zenMode() ? "btn--primary" : ""}`}
+              onClick={() => setZenMode(!zenMode())}
+            >
+              {zenMode() ? <IconMinimize2 /> : <IconMaximize2 />}
+              <span>{zenMode() ? "Exit Zen" : "Zen"}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Bottom Floating Smoked-Glass Wardrobe & Capes Locker Drawer */}
+        <div
+          class="locker-drawer locker-hud-hide"
+          onPointerMove={onDrawerPointerMove}
+          onPointerLeave={onDrawerPointerLeave}
+        >
+          <div class="locker-drawer-head">
+            <div class="segmented">
+              <button
+                type="button"
+                class={`seg-btn ${lockerTab() === "skins" ? "active" : ""}`}
+                onClick={() => setLockerTab("skins")}
+              >
+                Wardrobe ({(localSkins() ?? []).length})
+              </button>
+              <button
+                type="button"
+                class={`seg-btn ${lockerTab() === "capes" ? "active" : ""}`}
+                onClick={() => setLockerTab("capes")}
+              >
+                Capes &amp; Wings ({(profile()?.capes ?? []).length + (customCapes() ?? []).length})
+              </button>
+            </div>
+
+            <div class="locker-drawer-actions">
+              <Show when={lockerTab() === "skins"}>
+                <Show when={!isOfflineAccount()}>
+                  <button
+                    type="button"
+                    class="btn btn--sm tip-left"
+                    data-tip="Sync history from Crafty.gg"
+                    onClick={handleSyncHistory}
+                    disabled={busy() !== null}
+                  >
+                    <IconReload class={busy() === "sync" ? "icon-spin" : undefined} />
+                    <span>{busy() === "sync" ? "Syncing…" : "Sync"}</span>
+                  </button>
+                </Show>
+                <button
+                  type="button"
+                  class="btn btn--primary btn--sm"
+                  onClick={handleUpload}
+                  disabled={busy() !== null}
+                >
+                  <IconUpload />
+                  <span>{busy() === "upload" ? "Importing…" : "Import Skin"}</span>
+                </button>
+              </Show>
+
+              <Show when={lockerTab() === "capes"}>
+                <button
+                  type="button"
+                  class="btn btn--primary btn--sm"
+                  onClick={openNewCape}
+                  disabled={busy() !== null}
+                >
+                  <IconPlus />
+                  <span>New Cape</span>
+                </button>
+              </Show>
+            </div>
+          </div>
+
+          {/* Tab 1: Horizontal Skin Portrait Strip */}
+          <Show when={lockerTab() === "skins"}>
             <Show
               when={(localSkins() ?? []).length > 0}
               fallback={
-                <div class="skins-empty-wardrobe">
-                  <div class="skins-empty-wardrobe-title">No skins saved</div>
-                  <div class="skins-empty-wardrobe-text">
-                    Import a .png skin or save skins to your local wardrobe.
-                  </div>
-                  <div class="skins-empty-wardrobe-actions">
+                <div class="locker-empty">
+                  <span>No skins saved in your local wardrobe yet.</span>
+                  <div class="locker-empty-actions">
                     <button
-                      class="skins-action-btn skins-action-btn--primary"
+                      type="button"
+                      class="btn btn--primary btn--sm"
                       onClick={handleUpload}
                       disabled={busy() !== null}
                     >
@@ -1416,369 +1397,170 @@ const Skins: Component = () => {
                     </button>
                     <Show when={!isOfflineAccount()}>
                       <button
-                        class="skins-action-btn skins-action-btn--secondary"
+                        type="button"
+                        class="btn btn--sm"
                         onClick={handleSyncHistory}
                         disabled={busy() !== null}
                       >
                         <IconReload class={busy() === "sync" ? "icon-spin" : undefined} />
-                        <span>{busy() === "sync" ? "Syncing History…" : "Sync Previous Skins"}</span>
+                        <span>Sync Previous Skins</span>
                       </button>
                     </Show>
                   </div>
                 </div>
               }
             >
-                <div class="skins-lib-list">
-                  <For each={localSkins() ?? []}>
-                    {(skin) => {
-                      const isActive = () => {
-                        if (isOfflineAccount()) {
-                          if (activeOfflineSkin()) {
-                            return activeOfflineSkin()!.hash === skin.hash;
-                          }
-                          return false;
-                        }
-                        const p = profile();
-                        const a = p?.skins.find((s) => s.state === "ACTIVE") ?? p?.skins[0];
-                        return a?.texture === skin.texture;
-                      };
-                      return (
-                        <div
-                          class="skins-lib-card"
-                          classList={{ active: isActive() }}
-                          onClick={() => handleEquipLocal(skin)}
-                        >
-                          <div class="skins-lib-card-preview">
-                            <SkinAvatar
-                              texture={skin.texture}
-                              variant={skin.variant as "CLASSIC" | "SLIM" | "Unknown"}
-                              size={48}
-                            />
-                          </div>
-                          <div class="skins-lib-card-info">
-                            <div class="skins-lib-card-name">
-                              {skin.name}
-                            </div>
-                            <div class="skins-lib-card-meta">
-                              <span class="skins-variant-pill">
-                                {skin.variant === "SLIM" ? "Slim 3px" : "Classic 4px"}
-                              </span>
-                              <Show when={isActive()}>
-                                <span class="skins-active-indicator">
-                                  <IconCheck /> Active
-                                </span>
-                              </Show>
-                            </div>
-                          </div>
-                          <div class="skins-lib-card-actions">
-                            <button
-                              class="skins-lib-btn-delete tip-right"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRemoveLocal(skin);
-                              }}
-                              disabled={busy() !== null}
-                              data-tip="Delete"
-                            >
-                              <IconTrash2 />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    }}
-                  </For>
-                </div>
-              </Show>
-            </div>
-          </div>
-
-          {/* Center: Figurine Studio Stage */}
-          <div class="skins-stage-container">
-            {/* Top Studio Bar */}
-            <div class="skins-stage-topbar">
-              <div class="skins-topbar-left">
-                <div class="skins-studio-identity">
-                  <span class="skins-studio-title-text">Character Studio</span>
-                  <span class="beta-pill">Beta</span>
-                </div>
-              </div>
-
-              <div class="skins-topbar-center">
-                <div class="skins-segmented-switch">
-                  <button
-                    class="skins-segment-btn"
-                    classList={{ active: variant() === "CLASSIC" }}
-                    disabled={busy() !== null}
-                    onClick={() => handleVariantSwitch("CLASSIC")}
-                  >
-                    Classic
-                  </button>
-                  <button
-                    class="skins-segment-btn"
-                    classList={{ active: variant() === "SLIM" }}
-                    disabled={busy() !== null}
-                    onClick={() => handleVariantSwitch("SLIM")}
-                  >
-                    Slim
-                  </button>
-                </div>
-              </div>
-
-              <div class="skins-topbar-right">
-                <button
-                  class="skins-studio-btn"
-                  onClick={handleReset}
-                  disabled={busy() !== null}
-                >
-                  <IconRotateCcw />
-                  <span>Reset</span>
-                </button>
-                <button
-                  class="skins-studio-btn"
-                  onClick={handleRefresh}
-                  disabled={busy() !== null}
-                >
-                  <IconReload />
-                  <span>Refresh</span>
-                </button>
-                <button
-                  class="skins-studio-btn skins-zen-btn"
-                  classList={{ active: zenMode() }}
-                  onClick={() => setZenMode(!zenMode())}
-                >
-                  {zenMode() ? <IconMinimize2 /> : <IconMaximize2 />}
-                  <span>{zenMode() ? "Exit Zen" : "Zen"}</span>
-                </button>
-              </div>
-            </div>
-
-            {/* 3D Canvas Stage */}
-            <div class="skins-stage" ref={stageEl} onWheel={onStageWheel}>
-              <canvas
-                ref={particleCanvas}
-                class="skins-particle-canvas"
-                aria-hidden="true"
-              />
-              <canvas
-                ref={viewerCanvas}
-                class="skins-hero-canvas"
-                classList={{ fading: canvasFading() }}
-              />
-            </div>
-
-            {/* Bottom Stage Footer */}
-            <div class="skins-stage-footer">
-              <span class="skins-stage-hint">Drag to rotate · Scroll to zoom</span>
-              <div class="skins-zoom-cluster">
-                <button
-                  class="skins-zoom-btn"
-                  onClick={zoomIn}
-                  disabled={zoomLevel() >= ZOOM_MAX}
-                  data-tip="Zoom in"
-                >
-                  <IconPlus />
-                </button>
-                <button
-                  class="skins-zoom-btn"
-                  onClick={zoomOut}
-                  disabled={zoomLevel() <= ZOOM_MIN}
-                  data-tip="Zoom out"
-                >
-                  <IconMinus />
-                </button>
-                <button
-                  class="skins-zoom-btn tip-right"
-                  onClick={resetZoom}
-                  data-tip="Reset zoom"
-                >
-                  <IconRotateCcw />
-                </button>
-              </div>
-            </div>
-          </div>
-
-          {/* Right Panel: Equipment & Capes */}
-          <div class="skins-panel skins-panel-equipment">
-            <div class="skins-panel-header">
-              <div class="skins-panel-title-wrap">
-                <span class="card-section-tag tag-settings-video">EQUIPMENT</span>
-                <span class="skins-panel-title">Capes & Wings</span>
-                <span class="skins-count-badge">
-                  {(profile()?.capes ?? []).length + (customCapes() ?? []).length}
-                </span>
-              </div>
-            </div>
-
-            <div class="skins-panel-body">
-              {/* Wear/Display Mode: Cape vs Elytra */}
-              <div class="skins-equipment-mode-bar">
-                <span class="skins-equipment-mode-label">Wear as</span>
-                <div class="skins-segmented-switch skins-segmented-switch--sm">
-                  <button
-                    class="skins-segment-btn"
-                    classList={{ active: !showElytra() }}
-                    onClick={() => setShowElytra(false)}
-                  >
-                    Cape
-                  </button>
-                  <button
-                    class="skins-segment-btn"
-                    classList={{ active: showElytra() }}
-                    onClick={() => setShowElytra(true)}
-                  >
-                    Elytra
-                  </button>
-                </div>
-              </div>
-
-              {/* Mojang Capes */}
-              <div class="skins-equipment-section">
-                <div class="skins-section-subhead">Mojang Capes</div>
-                <div class="skins-cape-grid">
-                  {/* No cape */}
-                  <button
-                    class="skins-cape-tile"
-                    classList={{
-                      active:
-                        !activeCustomCapeId() &&
-                        !profile()?.capes.some((c) => c.state === "ACTIVE"),
-                    }}
-                    onClick={() => handleEquipCape(null)}
-                    disabled={busy() !== null}
-                  >
-                    <div class="skins-cape-none-icon">
-                      <IconX />
-                    </div>
-                    <span class="skins-cape-label">None</span>
-                  </button>
-
-                  {/* Mojang-granted capes */}
-                  <For each={profile()?.capes ?? []}>
-                    {(cape, idx) => {
-                      const isEquipped = () =>
-                        !activeCustomCapeId() && cape.state === "ACTIVE";
-                      const col = (idx() + 1) % 3;
-                      const tipPos = col === 0 ? "tip-below tip-left" : col === 2 ? "tip-below tip-right" : "tip-below";
-                      return (
-                        <button
-                          class={`skins-cape-tile ${tipPos}`}
-                          classList={{ active: isEquipped() }}
-                          onClick={() => handleEquipCape(cape.id)}
-                          disabled={busy() !== null}
-                          data-tip={cape.alias}
-                        >
-                          <div class="skins-cape-tile-thumb">
-                            <CapeChipThumb texture={cape.texture} withElytra={true} />
-                          </div>
-                          <span class="skins-cape-label">{cape.alias}</span>
-                          <Show when={isEquipped()}>
-                            <span class="skins-tile-equipped-dot" />
-                          </Show>
-                        </button>
-                      );
-                    }}
-                  </For>
-                </div>
-                <Show when={isOfflineAccount()}>
-                  <div class="skins-cape-offline-hint">
-                    Official Mojang capes require signing in with Microsoft.
-                  </div>
-                </Show>
-              </div>
-
-              {/* Custom In-Game Capes */}
-              <div class="skins-equipment-section">
-                <div class="skins-section-subhead-row">
-                  <div class="skins-section-subhead">
-                    In-Game Capes <span class="skins-subhead-badge">Companion</span>
-                  </div>
-                  <button
-                    class="skins-mini-btn"
-                    onClick={openNewCape}
-                    disabled={busy() !== null}
-                  >
-                    <IconPlus />
-                    <span>New</span>
-                  </button>
-                </div>
-
-                <Show
-                  when={(customCapes() ?? []).length > 0}
-                  fallback={
-                    <div class="skins-empty-capes">
-                      <p>No custom capes yet</p>
-                      <button
-                        class="skins-action-btn skins-action-btn--secondary"
-                        onClick={openNewCape}
-                        disabled={busy() !== null}
+              <div class="locker-strip" onWheel={onStripWheel}>
+                <For each={localSkins() ?? []}>
+                  {(skin) => {
+                    const isActive = () => {
+                      if (isOfflineAccount()) {
+                        return activeOfflineSkin()?.hash === skin.hash;
+                      }
+                      const p = profile();
+                      const a = p?.skins.find((s) => s.state === "ACTIVE") ?? p?.skins[0];
+                      return a?.texture === skin.texture;
+                    };
+                    return (
+                      <div
+                        class={`locker-card ${isActive() ? "active" : ""}`}
+                        onClick={() => handleEquipLocal(skin)}
                       >
-                        <IconPlus />
-                        <span>Create Custom Cape</span>
-                      </button>
-                    </div>
-                  }
-                >
-                  <div class="skins-custom-cape-list">
-                    <For each={customCapes() ?? []}>
-                      {(cape) => {
-                        const isEquipped = () => activeCustomCapeId() === cape.id;
-                        return (
-                          <div
-                            class="skins-custom-cape-card"
-                            classList={{ active: isEquipped() }}
-                            onClick={() => {
-                              if (busy() === null && !ingameBusy()) {
-                                handleEquipCustomCape(cape.id);
-                              }
-                            }}
-                          >
-                            <div class="skins-custom-cape-thumb">
-                              <CapeChipThumb texture={cape.texture} />
-                            </div>
-                            <div class="skins-custom-cape-info">
-                              <div class="skins-custom-cape-name">{cape.name}</div>
-                              <div class="skins-custom-cape-meta">
-                                <Show when={cape.transform?.animated}>
-                                  <span class="skins-animated-badge">Animated</span>
-                                </Show>
-                                <Show when={isEquipped()}>
-                                  <span class="skins-active-indicator">
-                                    <IconCheck /> Equipped
-                                  </span>
-                                </Show>
-                              </div>
-                            </div>
-                            <div
-                              class="skins-custom-cape-actions"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              <button
-                                class="skins-lib-btn tip-right"
-                                onClick={() => openEditCape(cape)}
-                                disabled={busy() !== null}
-                                data-tip="Edit"
-                              >
-                                <IconEdit />
-                              </button>
-                              <button
-                                class="skins-lib-btn-delete tip-right"
-                                onClick={() => handleRemoveCustomCape(cape.id)}
-                                disabled={busy() !== null}
-                                data-tip="Delete"
-                              >
-                                <IconTrash2 />
-                              </button>
-                            </div>
-                          </div>
-                        );
+                        <button
+                          type="button"
+                          class="locker-card-action locker-card-del"
+                          aria-label={`Delete ${skin.name}`}
+                          data-tip="Delete"
+                          disabled={busy() !== null}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleRemoveLocal(skin);
+                          }}
+                        >
+                          <IconTrash2 />
+                        </button>
+                        <div class="locker-card-thumb">
+                          <SkinAvatar
+                            texture={skin.texture}
+                            variant={skin.variant as "CLASSIC" | "SLIM" | "Unknown"}
+                            size={54}
+                          />
+                        </div>
+                        <div class="locker-card-name">{skin.name}</div>
+                        <div class="locker-card-sub">
+                          {isActive() ? "Active" : (skin.variant === "SLIM" ? "Slim 3px" : "Classic 4px")}
+                        </div>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+          </Show>
+
+          {/* Tab 2: Horizontal Capes & Wings Strip (Mojang + Custom Companion Capes) */}
+          <Show when={lockerTab() === "capes"}>
+            <div class="locker-strip" onWheel={onStripWheel}>
+              {/* No Cape */}
+              <div
+                class={`locker-card ${!activeCustomCapeId() && !profile()?.capes.some((c) => c.state === "ACTIVE") ? "active" : ""}`}
+                onClick={() => {
+                  if (busy() === null) handleEquipCape(null);
+                }}
+              >
+                <div class="locker-cape-thumb locker-cape-thumb--none">
+                  <IconX />
+                </div>
+                <div class="locker-card-name">None</div>
+                <div class="locker-card-sub">No Cape</div>
+              </div>
+
+              {/* Official Mojang Capes */}
+              <For each={profile()?.capes ?? []}>
+                {(cape) => {
+                  const isEquipped = () => !activeCustomCapeId() && cape.state === "ACTIVE";
+                  return (
+                    <div
+                      class={`locker-card ${isEquipped() ? "active" : ""}`}
+                      onClick={() => {
+                        if (busy() === null) handleEquipCape(cape.id);
                       }}
-                    </For>
-                  </div>
-                </Show>
+                    >
+                      <div class="locker-cape-thumb">
+                        <CapeChipThumb texture={cape.texture} withElytra={true} />
+                      </div>
+                      <div class="locker-card-name">{cape.alias}</div>
+                      <div class="locker-card-sub">{isEquipped() ? "Equipped" : "Mojang"}</div>
+                    </div>
+                  );
+                }}
+              </For>
+
+              {/* Companion Custom Capes */}
+              <For each={customCapes() ?? []}>
+                {(cape) => {
+                  const isEquipped = () => activeCustomCapeId() === cape.id;
+                  return (
+                    <div
+                      class={`locker-card ${isEquipped() ? "active" : ""}`}
+                      onClick={() => {
+                        if (busy() === null && !ingameBusy()) {
+                          handleEquipCustomCape(cape.id);
+                        }
+                      }}
+                    >
+                      <div class="locker-card-hover-tools" onClick={(e) => e.stopPropagation()}>
+                        <button
+                          type="button"
+                          class="locker-card-action"
+                          aria-label={`Edit ${cape.name}`}
+                          data-tip="Edit cape"
+                          disabled={busy() !== null}
+                          onClick={() => openEditCape(cape)}
+                        >
+                          <IconEdit />
+                        </button>
+                        <button
+                          type="button"
+                          class="locker-card-action locker-card-del"
+                          aria-label={`Delete ${cape.name}`}
+                          data-tip="Delete cape"
+                          disabled={busy() !== null}
+                          onClick={() => handleRemoveCustomCape(cape.id)}
+                        >
+                          <IconTrash2 />
+                        </button>
+                      </div>
+                      <div class="locker-cape-thumb">
+                        <CapeChipThumb texture={cape.texture} />
+                      </div>
+                      <div class="locker-card-name">{cape.name}</div>
+                      <div class="locker-card-sub">
+                        {cape.transform?.animated ? "Animated · " : ""}
+                        {isEquipped() ? "Equipped" : "Companion"}
+                      </div>
+                    </div>
+                  );
+                }}
+              </For>
+
+              {/* Add Custom Cape Tile */}
+              <div
+                class="locker-card locker-card--add"
+                onClick={() => {
+                  if (busy() === null) openNewCape();
+                }}
+              >
+                <div class="locker-add-icon">
+                  <IconPlus />
+                </div>
+                <div class="locker-card-name">Custom Cape</div>
+                <div class="locker-card-sub">Companion</div>
               </div>
             </div>
-          </div>
+          </Show>
         </div>
+      </div>
 
         <Show when={showCapeEditor()}>
           <CustomCapeEditor

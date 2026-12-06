@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, createSignal, createResource, createEffect, onMount, onCleanup, Show, For } from "solid-js";
+import { Component, createSignal, createResource, createEffect, createMemo, onMount, onCleanup, Show, For } from "solid-js";
 import { listen } from "@tauri-apps/api/event";
 import {
   account,
@@ -13,6 +13,7 @@ import {
   refreshPinnedInstanceIds,
   refreshActiveSkin,
   setActiveScreen,
+  instances,
 } from "../App";
 import {
   startMsLogin,
@@ -20,6 +21,7 @@ import {
   setActiveAccount,
   removeAccount,
   getAccountSkin,
+  getSettings,
   connectGoogleCloud,
   cancelGoogleCloud,
   disconnectGoogleCloud,
@@ -28,12 +30,12 @@ import {
   getLastCloudBackupTime,
 } from "../ipc/commands";
 import PlayerHead from "../components/PlayerHead";
+import CharacterStage, { type CharacterLookTarget } from "../components/CharacterStage";
 import {
   IconX,
   IconTrash,
   IconPlus,
   IconUser,
-  IconShieldCheck,
   IconAlertTriangle,
   IconGoogleCloud,
   IconRefresh,
@@ -41,27 +43,31 @@ import {
   IconClipboard,
   IconClock,
   IconMicrosoft,
-  IconCloud,
-  IconCloudSync,
 } from "../components/Icons";
 import type { MinecraftProfile } from "../ipc/commands";
 
 /**
  * Cache of skin data URLs per account ID, keyed by Microsoft account UUID.
- * Lives at module scope so re-renders don't blow it away. Each entry is
- * fetched lazily on first render and reused thereafter — without this,
- * switching the active account would clear all the inactive accounts' skin
- * heads back to the colored-initial fallback.
+ * Lives at module scope so re-renders don't blow it away.
  */
 const [skinCache, setSkinCache] = createSignal<Record<string, string>>({});
 
 /** Force-refresh a specific account's cached skin, e.g. after a skin upload. */
 export function invalidateAccountSkin(accountId: string) {
-  setSkinCache(prev => {
+  setSkinCache((prev) => {
     const next = { ...prev };
     delete next[accountId];
     return next;
   });
+}
+
+function formatPlaytime(seconds: number): string {
+  if (!seconds || seconds <= 0) return "0m";
+  if (seconds < 60) return "< 1m";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
 }
 
 const Account: Component = () => {
@@ -70,7 +76,16 @@ const Account: Component = () => {
   const [refreshingProfile, setRefreshingProfile] = createSignal(false);
   const [accounts, { refetch: refetchAccounts }] = createResource(getAllAccounts);
   const [lastBackup, { refetch: refetchBackupTime }] = createResource(getLastCloudBackupTime);
+  const [settings] = createResource(getSettings);
   const [cloudBusy, setCloudBusy] = createSignal(false);
+  const [lookTarget, setLookTarget] = createSignal<CharacterLookTarget>("idle");
+
+  const totalPlaytime = createMemo(() => {
+    const list = instances() ?? [];
+    const instSecs = list.reduce((acc, i) => acc + (i.total_play_seconds || 0), 0);
+    const globalSecs = settings()?.lifetime_play_seconds ?? 0;
+    return formatPlaytime(Math.max(instSecs, globalSecs));
+  });
 
   const formatBackupDate = (iso: string | null | undefined): string => {
     if (!iso) return "No cloud backup found yet";
@@ -272,7 +287,7 @@ const Account: Component = () => {
       getAccountSkin(acc.id)
         .then((url) => {
           if (url) {
-            setSkinCache(prev => ({ ...prev, [acc.id]: url }));
+            setSkinCache((prev) => ({ ...prev, [acc.id]: url }));
           }
         })
         .catch(() => {});
@@ -284,7 +299,7 @@ const Account: Component = () => {
     const activeUrl = activeSkinUrl();
     const a = account();
     if (activeUrl && a) {
-      setSkinCache(prev => ({ ...prev, [a.id]: activeUrl }));
+      setSkinCache((prev) => ({ ...prev, [a.id]: activeUrl }));
     }
   });
 
@@ -315,7 +330,7 @@ const Account: Component = () => {
     await removeAccount(id);
     await refetchAccount();
     await refetchAccounts();
-    setSkinCache(prev => {
+    setSkinCache((prev) => {
       const next = { ...prev };
       delete next[id];
       return next;
@@ -333,163 +348,229 @@ const Account: Component = () => {
   };
 
   return (
-    <div class="screen-enter account-screen">
-      {/* Page Header with Telemetry Meta Readout */}
-      <div class="page-header account-page-header">
-        <div class="page-title-group">
-          <div class="page-title">Accounts</div>
-          <div class="page-subtitle">// Manage saved profiles, active identities, and authentication methods</div>
-        </div>
-        <div class="account-header-meta">
-          <div class="header-meta-pill">
-            <Show
-              when={account()}
-              fallback={
-                <>
-                  <IconUser class="header-pill-icon" />
-                  <span>Account: <strong>Not Signed In</strong></span>
-                </>
-              }
-            >
-              <IconMicrosoft class="header-pill-icon" />
-              <span>Microsoft: <strong>{account()!.name}</strong></span>
-            </Show>
-          </div>
-          <div class="header-meta-pill">
-            <Show
-              when={cloudConnected()}
-              fallback={
-                <>
-                  <span style="opacity: 0.6; display: inline-flex;"><IconCloud class="header-pill-icon" /></span>
-                  <span>Cloud: <strong>Off</strong></span>
-                </>
-              }
-            >
-              <span style="color: #34d399; display: inline-flex;"><IconCloudSync class="header-pill-icon" /></span>
-              <span>Cloud: <strong style="color: #34d399;">Synced</strong></span>
-            </Show>
-          </div>
-        </div>
-      </div>
-
-      {/* Error alert banner */}
-      <Show when={error()}>
-        <div class="account-error-banner">
-          <IconAlertTriangle />
-          <div class="account-error-msg">{error()}</div>
-          <button type="button" class="account-error-dismiss tip-right" onClick={() => setError(null)} data-tip="Dismiss">
-            <IconX />
-          </button>
-        </div>
-      </Show>
-
-      {/* ═══ BENTO STUDIO GRID ═══ */}
-      <div class="account-bento-grid">
-
-        {/* ── CARD 1: ACTIVE IDENTITY HERO (SPAN 2) ── */}
-        <div class="card-gamemode-section account-bento-span-2">
-          <div class="card-section-header">
-            <div class="bento-card-title">
-              <IconUser />
-              <span>Active Identity</span>
-            </div>
-          </div>
-
-          <div class="card-section-body">
-            <Show
-              when={account()}
-              fallback={
-                <div class="account-empty-hero">
-                  <div class="account-empty-hero-icon">
-                    <IconUser />
-                  </div>
-                  <div class="account-empty-hero-text">
-                    <div class="account-empty-title">No Active Identity</div>
-                    <div class="account-empty-desc">
-                      Sign in with an official Microsoft account to authenticate and start playing.
-                    </div>
-                  </div>
+    <div class="screen-enter account-screen acct-split">
+      {/* ═══ LEFT STAGE: Full-Height Proportional 3D Showcase ═══ */}
+      <aside class="acct-stage">
+        <div class="acct-stage-inner">
+          <Show
+            when={account()}
+            fallback={
+              <div class="acct-empty-stage">
+                <div class="acct-empty-icon">
+                  <IconUser />
                 </div>
-              }
-            >
-              <div class="account-hero-content">
-                <div class="account-hero-avatar-frame">
-                  <PlayerHead
+                <div class="acct-empty-title">No Active Account</div>
+                <p class="acct-empty-desc">
+                  Sign in with an official Microsoft account to authenticate and play Minecraft: Java Edition.
+                </p>
+                <button
+                  type="button"
+                  class="btn btn--primary"
+                  onClick={handleLogin}
+                  disabled={loggingIn()}
+                >
+                  <IconMicrosoft />
+                  <span>{loggingIn() ? "Signing in…" : "Sign in with Microsoft"}</span>
+                </button>
+              </div>
+            }
+          >
+            {(activeAcc) => (
+              <>
+                <div class="acct-char-wrap">
+                  <CharacterStage
                     skinUrl={activeSkinUrl()}
-                    name={account()!.name}
-                    size={56}
+                    baseYaw={0.26}
+                    lookTarget={lookTarget()}
                   />
                 </div>
 
-                <div class="account-hero-info">
-                  <div class="account-hero-name-row">
-                    <span class="account-hero-name">{account()!.name}</span>
-                    <span class="bento-badge bento-badge-accent">MINECRAFT: JAVA EDITION</span>
-                  </div>
-
-                  <div class="account-hero-specs">
-                    <span>Account UUID:</span>
-                    <button
-                      type="button"
-                      class="account-uuid-chip tip-below"
-                      data-tip="Copy UUID"
-                      onClick={() => copyUuid(account()!.id)}
-                    >
-                      <span>{account()!.id}</span>
-                      <IconClipboard />
-                    </button>
-                  </div>
+                <div class="acct-stage-meta">
+                  <div class="acct-stage-name">{activeAcc().name}</div>
+                  <button
+                    type="button"
+                    class="acct-uuid-chip tip-below"
+                    data-tip="Copy UUID"
+                    onClick={() => copyUuid(activeAcc().id)}
+                  >
+                    <span>{activeAcc().id}</span>
+                    <IconClipboard />
+                  </button>
                 </div>
-              </div>
 
-              <div class="account-hero-actions">
-                <button
-                  type="button"
-                  class="btn btn--primary btn--sm"
-                  onClick={() => setActiveScreen("skins")}
-                >
-                  <IconShirt />
-                  <span>Character Studio</span>
-                </button>
-
-                <button
-                  type="button"
-                  class="btn btn--neutral btn--sm"
-                  onClick={handleRefreshProfile}
-                  disabled={refreshingProfile()}
-                >
-                  <span class={refreshingProfile() ? "icon-spin" : ""} style="display: inline-flex; align-items: center; justify-content: center;">
-                    <IconRefresh />
-                  </span>
-                  <span>{refreshingProfile() ? "Refreshing..." : "Refresh Profile"}</span>
-                </button>
-              </div>
-            </Show>
-          </div>
+                <div class="acct-stage-actions">
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--sm"
+                    onClick={() => setActiveScreen("skins")}
+                  >
+                    <IconShirt />
+                    <span>Customize Skin</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--sm btn--icon tip-below"
+                    data-tip="Refresh profile"
+                    aria-label="Refresh profile"
+                    onClick={handleRefreshProfile}
+                    disabled={refreshingProfile()}
+                  >
+                    <span class={refreshingProfile() ? "icon-spin" : ""} style="display: inline-flex;">
+                      <IconRefresh />
+                    </span>
+                  </button>
+                </div>
+              </>
+            )}
+          </Show>
         </div>
+      </aside>
 
-        {/* ── CARD 2: GOOGLE CLOUD BAY (SPAN 1) ── */}
-        <div class="card-gamemode-section">
-          <div class="card-section-header">
-            <div class="bento-card-title">
-              <IconGoogleCloud />
-              <span>Google Cloud Sync</span>
+      {/* ═══ RIGHT DECK: Saved Profiles, Google Cloud Sync & Security Strip ═══ */}
+      <div class="acct-deck" onMouseLeave={() => setLookTarget("idle")}>
+        <div class="acct-deck-inner">
+          {/* Error alert banner */}
+          <Show when={error()}>
+            <div class="account-error-banner">
+              <IconAlertTriangle />
+              <div class="account-error-msg">{error()}</div>
+              <button
+                type="button"
+                class="account-error-dismiss tip-right"
+                onClick={() => setError(null)}
+                data-tip="Dismiss"
+                aria-label="Dismiss error"
+              >
+                <IconX />
+              </button>
             </div>
-          </div>
+          </Show>
 
-          <div class="card-section-body account-cloud-body">
-            <div class="account-cloud-info-plate">
-              <div class="account-cloud-title">Sandboxed Drive Backup</div>
-              <div class="account-cloud-desc">
-                Themes, keybinds, and monotonic playtime are safely preserved across devices without telemetry servers.
-              </div>
-              <div class="account-cloud-timestamp">
-                <IconClock />
-                <span>LAST: {cloudConnected() ? (lastBackup() ? formatBackupDate(lastBackup()!) : "Pending First Sync") : "Not Connected"}</span>
-              </div>
+          {/* Section 1: Saved Profiles */}
+          <section
+            class="acct-section"
+            onMouseEnter={() => setLookTarget("top-right")}
+          >
+            <div class="acct-section-head">
+              <span class="acct-section-title">
+                Saved Profiles · {(accounts() ?? []).length}
+              </span>
+              <span class="acct-pill">
+                <IconMicrosoft />
+                <span>Microsoft OAuth</span>
+              </span>
             </div>
 
-            <div class="account-cloud-actions">
+            <div class="acct-profiles-grid">
+              <For each={accounts() ?? []}>
+                {(acc: MinecraftProfile) => (
+                  <div
+                    class={`acct-profile-card ${acc.active ? "active" : ""}`}
+                    onClick={() => !acc.active && handleSwitch(acc.id)}
+                  >
+                    <div class="acct-profile-left">
+                      <div class="acct-profile-avatar">
+                        <PlayerHead skinUrl={skinFor(acc)} name={acc.name} size={32} />
+                      </div>
+                      <div class="acct-profile-text">
+                        <div class="acct-profile-name">{acc.name}</div>
+                        <div class="acct-profile-sub">
+                          {acc.active ? `Active · ${totalPlaytime()}` : "Microsoft Account"}
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="acct-profile-right">
+                      <Show
+                        when={isAccountExpired(acc)}
+                        fallback={
+                          <Show when={acc.active}>
+                            <span class="acct-badge">Active</span>
+                          </Show>
+                        }
+                      >
+                        <span class="acct-badge acct-badge--warn tip-below tip-right" data-tip="Session expired">
+                          Expired
+                        </span>
+                      </Show>
+
+                      <Show when={!acc.active}>
+                        <button
+                          type="button"
+                          class="btn btn--sm"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleSwitch(acc.id);
+                          }}
+                        >
+                          Switch
+                        </button>
+                      </Show>
+
+                      <button
+                        type="button"
+                        class="acct-remove-btn tip-below tip-right"
+                        data-tip={`Remove ${acc.name}`}
+                        aria-label={`Remove ${acc.name}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleRemove(acc.id);
+                        }}
+                      >
+                        <IconTrash />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </For>
+
+              <button
+                type="button"
+                class="acct-add-card"
+                onClick={handleLogin}
+                disabled={loggingIn()}
+              >
+                <IconPlus />
+                <span>{loggingIn() ? "Signing in via browser…" : "Add Microsoft Account"}</span>
+              </button>
+            </div>
+          </section>
+
+          {/* Section 2: Google Cloud Sync */}
+          <section
+            class="acct-cloud-panel"
+            onMouseEnter={() => setLookTarget("bottom-right")}
+          >
+            <div class="acct-cloud-head">
+              <div class="acct-cloud-title">
+                <IconGoogleCloud />
+                <span>Google Cloud Sync</span>
+              </div>
+              <Show
+                when={cloudConnected()}
+                fallback={<span class="acct-badge acct-badge--muted">Off</span>}
+              >
+                <span class="acct-badge acct-badge--ok">
+                  <span class="acct-badge-dot" />
+                  Synced
+                </span>
+              </Show>
+            </div>
+
+            <p class="acct-cloud-desc">
+              Sandboxed Drive AppData backup for themes, keybinds, and monotonic playtime—zero telemetry servers.
+            </p>
+
+            <div class="acct-cloud-time">
+              <IconClock />
+              <span>
+                {cloudConnected()
+                  ? `Last backup: ${lastBackup() ? formatBackupDate(lastBackup()!) : "Pending first sync"}`
+                  : "Not connected"}
+              </span>
+            </div>
+
+            <div class="acct-cloud-actions">
               <Show
                 when={cloudConnected()}
                 fallback={
@@ -499,7 +580,6 @@ const Account: Component = () => {
                       <button
                         type="button"
                         class="btn btn--primary btn--sm"
-                        style="width: 100%;"
                         onClick={handleConnectGoogle}
                       >
                         <IconGoogleCloud />
@@ -509,8 +589,7 @@ const Account: Component = () => {
                   >
                     <button
                       type="button"
-                      class="btn btn--neutral btn--sm"
-                      style="width: 100%;"
+                      class="btn btn--sm"
                       onClick={handleCancelGoogle}
                     >
                       Cancel Authorization
@@ -524,8 +603,7 @@ const Account: Component = () => {
                     <>
                       <button
                         type="button"
-                        class="btn btn--neutral btn--sm"
-                        style="flex: 1;"
+                        class="btn btn--sm"
                         onClick={handleSyncCloudNow}
                       >
                         <IconRefresh />
@@ -533,7 +611,7 @@ const Account: Component = () => {
                       </button>
                       <button
                         type="button"
-                        class="btn btn--neutral btn--sm"
+                        class="btn btn--sm tip-below"
                         onClick={handleSignOutGoogle}
                         data-tip="Sign out locally"
                       >
@@ -541,174 +619,49 @@ const Account: Component = () => {
                       </button>
                       <button
                         type="button"
-                        class="btn btn--danger btn--sm tip-right"
+                        class="btn btn--danger btn--sm tip-below tip-right"
                         onClick={handleDisconnectGoogle}
-                        data-tip="Unlink Google account"
+                        data-tip="Revoke & unlink Google account"
                       >
                         Disconnect
                       </button>
                     </>
                   }
                 >
-                  <div style="display: flex; gap: 8px; width: 100%;">
-                    <button
-                      type="button"
-                      class="btn btn--neutral btn--sm"
-                      style="flex: 1;"
-                      disabled
-                    >
-                      <span class="icon-spin" style="display: inline-flex; align-items: center; justify-content: center;">
-                        <IconRefresh />
-                      </span>
-                      <span>Working...</span>
-                    </button>
-                    <button
-                      type="button"
-                      class="btn btn--neutral btn--sm"
-                      onClick={handleCancelGoogle}
-                    >
-                      Cancel
-                    </button>
-                  </div>
+                  <button type="button" class="btn btn--sm" disabled>
+                    <span class="icon-spin" style="display: inline-flex;">
+                      <IconRefresh />
+                    </span>
+                    <span>Working…</span>
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    onClick={handleCancelGoogle}
+                  >
+                    Cancel
+                  </button>
                 </Show>
               </Show>
             </div>
+          </section>
+
+          {/* Quiet Security Trust Strip */}
+          <div class="acct-trust-strip">
+            <span class="acct-trust-item">
+              <span class="acct-trust-dot" />
+              Official OAuth 2.0 PKCE
+            </span>
+            <span class="acct-trust-item">
+              <span class="acct-trust-dot" />
+              OS DPAPI / Keyring Encrypted
+            </span>
+            <span class="acct-trust-item">
+              <span class="acct-trust-dot" />
+              Zero Telemetry
+            </span>
           </div>
         </div>
-
-        {/* ── CARD 3: SAVED PROFILES DOCK (SPAN 1) ── */}
-        <div class="card-gamemode-section">
-          <div class="card-section-header">
-            <div class="bento-card-title">
-              <IconUser />
-              <span>Saved Profiles</span>
-            </div>
-            <span class="bento-badge">{accounts() ? `${accounts()!.length} PROFILES` : "0 PROFILES"}</span>
-          </div>
-
-          <div class="card-section-body account-profiles-body">
-            <div class="account-profiles-list">
-              <Show
-                when={accounts() && accounts()!.length > 0}
-                fallback={
-                  <div class="account-empty-profiles-sub">
-                    No saved profiles yet.
-                  </div>
-                }
-              >
-                <For each={accounts()}>
-                  {(acc: MinecraftProfile) => (
-                    <div
-                      class={`account-profile-item ${acc.active ? "active" : ""}`}
-                      onClick={() => !acc.active && handleSwitch(acc.id)}
-                    >
-                      <div class="account-profile-item-left">
-                        <div class="account-profile-item-avatar">
-                          <PlayerHead skinUrl={skinFor(acc)} name={acc.name} size={22} />
-                        </div>
-                        <div class="account-profile-item-text">
-                          <div class="account-profile-item-name">{acc.name}</div>
-                          <div class="account-profile-item-sub">MICROSOFT OAUTH</div>
-                        </div>
-                      </div>
-
-                      <div class="account-profile-item-right">
-                        <Show
-                          when={isAccountExpired(acc)}
-                          fallback={
-                            <Show when={acc.active}>
-                              <span class="bento-badge bento-badge-accent">ACTIVE</span>
-                            </Show>
-                          }
-                        >
-                          <span class="bento-badge bento-badge-warn tip-right" data-tip="Session expired">
-                            EXPIRED
-                          </span>
-                        </Show>
-
-                        <Show when={!acc.active}>
-                          <button
-                            type="button"
-                            class="btn btn--ghost btn--xs"
-                            onClick={(e) => { e.stopPropagation(); handleSwitch(acc.id); }}
-                          >
-                            Switch
-                          </button>
-                        </Show>
-
-                        <button
-                          type="button"
-                          class="account-card-remove-btn tip-right"
-                          data-tip={`Remove ${acc.name}`}
-                          onClick={(e) => { e.stopPropagation(); handleRemove(acc.id); }}
-                        >
-                          <IconTrash />
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </For>
-              </Show>
-            </div>
-
-            <button
-              type="button"
-              class="btn btn--neutral btn--sm"
-              style="width: 100%; margin-top: auto;"
-              onClick={handleLogin}
-              disabled={loggingIn()}
-            >
-              <IconPlus />
-              <span>{loggingIn() ? "Signing in via browser..." : "Add Microsoft Account"}</span>
-            </button>
-          </div>
-        </div>
-
-        {/* ── CARD 4: CRYPTOGRAPHIC STORAGE CONSOLE (SPAN 2) ── */}
-        <div class="card-gamemode-section account-bento-span-2">
-          <div class="card-section-header">
-            <div class="bento-card-title">
-              <IconShieldCheck />
-              <span>Security & Credential Storage</span>
-            </div>
-            <span class="bento-badge">HARDWARE ENCRYPTED</span>
-          </div>
-
-          <div class="card-section-body">
-            <div class="account-security-grid">
-              <div class="account-security-pillar">
-                <div class="account-security-pillar-header">
-                  <IconShieldCheck />
-                  <span>Official OAuth 2.0 PKCE</span>
-                </div>
-                <div class="account-security-pillar-desc">
-                  Authenticates directly via Microsoft and Mojang in your default browser. Passwords never touch launcher memory.
-                </div>
-              </div>
-
-              <div class="account-security-pillar">
-                <div class="account-security-pillar-header">
-                  <IconShieldCheck />
-                  <span>OS Keystore Sealing</span>
-                </div>
-                <div class="account-security-pillar-desc">
-                  Refresh tokens are encrypted on disk with DPAPI on Windows and Secret Service on Linux. Protected by your user logon.
-                </div>
-              </div>
-
-              <div class="account-security-pillar">
-                <div class="account-security-pillar-header">
-                  <IconShieldCheck />
-                  <span>Zero Intermediary Telemetry</span>
-                </div>
-                <div class="account-security-pillar-desc">
-                  Operates zero third-party proxy servers or analytics engines. All skin, cape, and profile calls go direct to official endpoints.
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
       </div>
     </div>
   );

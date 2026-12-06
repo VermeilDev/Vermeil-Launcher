@@ -8,7 +8,7 @@ import { enqueueModpack } from "../services/modpackQueue";
 import { open } from "@tauri-apps/plugin-dialog";
 import { readText } from "@tauri-apps/plugin-clipboard-manager";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
-import { loaderLabel } from "../lib/loader";
+import { loaderBadgeClass, loaderLabel } from "../lib/loader";
 import { resolveAssetUrl } from "../lib/assets";
 import {
   IconModrinth,
@@ -18,16 +18,37 @@ import {
   IconCheck,
   IconX,
   IconAlertTriangle,
-  IconInfo,
   IconShare2,
   IconSearch,
   IconPackage,
   IconPuzzle,
   IconClipboard,
-  IconLayers,
+  IconArrowLeft,
+  IconFolderOpen,
 } from "../components/Icons";
 
 type ImportPlatform = "modrinth" | "curseforge" | "sharecode";
+
+interface SourceOption {
+  id: ImportPlatform;
+  title: string;
+  ext: string;
+  desc: string;
+}
+
+const SOURCE_OPTIONS: SourceOption[] = [
+  { id: "modrinth", title: "Modrinth Pack", ext: ".mrpack", desc: "Signed manifest & hashes" },
+  { id: "curseforge", title: "CurseForge Pack", ext: ".zip", desc: "Exported profile archive" },
+  { id: "sharecode", title: "Share Code", ext: "VML", desc: "Vermeil instance token" },
+];
+
+function renderSourceIcon(id: ImportPlatform) {
+  switch (id) {
+    case "modrinth": return <IconModrinth />;
+    case "curseforge": return <IconCurseForge />;
+    case "sharecode": return <IconShare2 />;
+  }
+}
 
 const ImportInstance: Component = () => {
   const [activePlatform, setActivePlatform] = createSignal<ImportPlatform>("modrinth");
@@ -46,9 +67,22 @@ const ImportInstance: Component = () => {
     return path.split(/[\\/]/).pop() || "";
   });
 
-  const selectedPackName = createMemo(() => {
-    return selectedFileName().replace(/\.(mrpack|zip)$/i, "");
-  });
+  const selectedPackName = createMemo(() =>
+    selectedFileName().replace(/\.(mrpack|zip)$/i, "")
+  );
+
+  const isReadyToImport = () =>
+    activePlatform() === "sharecode" ? isScanned() && !!sharePreview() : !!selectedPath();
+
+  const selectPlatform = (platform: ImportPlatform) => {
+    setActivePlatform(platform);
+    setError(null);
+    if (platform === "modrinth" && selectedPath()?.toLowerCase().endsWith(".zip")) {
+      setSelectedPath(null);
+    } else if (platform === "curseforge" && selectedPath()?.toLowerCase().endsWith(".mrpack")) {
+      setSelectedPath(null);
+    }
+  };
 
   const handleShareCodeInput = (raw: string) => {
     setShareCodeText(raw);
@@ -82,25 +116,18 @@ const ImportInstance: Component = () => {
     try {
       const text = await readText();
       if (text && text.trim()) {
-        setShareCodeText(text.trim());
-        setIsScanned(false);
-        setSharePreview(null);
-        setError(null);
+        handleShareCodeInput(text.trim());
         return;
       }
     } catch {
-      // Fallback to web clipboard if native plugin is unavailable
       try {
         const text = await navigator.clipboard.readText();
         if (text && text.trim()) {
-          setShareCodeText(text.trim());
-          setIsScanned(false);
-          setSharePreview(null);
-          setError(null);
+          handleShareCodeInput(text.trim());
           return;
         }
       } catch {
-        setError("Could not read from clipboard. Please paste with Ctrl+V.");
+        setError("Could not read from clipboard. Paste manually with Ctrl+V.");
         return;
       }
     }
@@ -117,7 +144,7 @@ const ImportInstance: Component = () => {
       setActivePlatform("curseforge");
       setSelectedPath(path);
     } else {
-      setError("Unsupported format. Please select a .mrpack (Modrinth) or .zip (CurseForge) file.");
+      setError("Unsupported format. Select a .mrpack (Modrinth) or .zip (CurseForge) archive.");
     }
   };
 
@@ -152,7 +179,7 @@ const ImportInstance: Component = () => {
       const code = shareCodeText().trim();
       const preview = sharePreview();
       if (!code || !preview) {
-        setError("Please paste a valid share code.");
+        setError("Please scan a valid share code first.");
         return;
       }
       setError(null);
@@ -174,7 +201,7 @@ const ImportInstance: Component = () => {
         });
         setImporting(false);
       } catch (e: any) {
-        setError(typeof e === "string" ? e : e?.message || "Failed to initiate share code import");
+        setError(typeof e === "string" ? e : e?.message || "Failed to start share code import");
         setImporting(false);
       }
       return;
@@ -182,7 +209,7 @@ const ImportInstance: Component = () => {
 
     const path = selectedPath();
     if (!path) {
-      setError("Please select a file to import.");
+      setError("Please select an archive to import.");
       return;
     }
 
@@ -191,17 +218,17 @@ const ImportInstance: Component = () => {
     const isZip = lower.endsWith(".zip");
 
     if (!isMrpack && !isZip) {
-      setError("Unsupported format. Please select a .mrpack (Modrinth) or .zip (CurseForge) file.");
+      setError("Unsupported format. Select a .mrpack (Modrinth) or .zip (CurseForge) archive.");
       return;
     }
 
     if (activePlatform() === "modrinth" && !isMrpack) {
-      setError("You selected a .zip file while on the Modrinth tab. Please switch to CurseForge or select a .mrpack file.");
+      setError("Selected a .zip file on the Modrinth tab. Switch to CurseForge or pick a .mrpack file.");
       return;
     }
 
     if (activePlatform() === "curseforge" && !isZip) {
-      setError("You selected a .mrpack file while on the CurseForge tab. Please switch to Modrinth or select a .zip file.");
+      setError("Selected a .mrpack file on the CurseForge tab. Switch to Modrinth or pick a .zip file.");
       return;
     }
 
@@ -225,19 +252,13 @@ const ImportInstance: Component = () => {
           versionNumber: undefined,
           author: undefined,
         },
-        execute: () => {
-          if (platform === "modrinth") {
-            return importMrpack(path);
-          } else {
-            return importCfZip(path);
-          }
-        },
+        execute: () => (platform === "modrinth" ? importMrpack(path) : importCfZip(path)),
       });
 
       setImporting(false);
     } catch (e: any) {
       console.error("Import failed:", e);
-      setError(typeof e === "string" ? e : e.message || "Failed to initiate import");
+      setError(typeof e === "string" ? e : e.message || "Failed to start import");
       setImporting(false);
     }
   };
@@ -275,732 +296,518 @@ const ImportInstance: Component = () => {
 
   onCleanup(() => {
     isUnmounted = true;
-    if (unlistenDrag) {
-      unlistenDrag();
-    }
+    if (unlistenDrag) unlistenDrag();
   });
 
-  const isReadyToImport = () =>
-    activePlatform() === "sharecode" ? (isScanned() && !!sharePreview()) : !!selectedPath();
+  const previewTitle = () => {
+    if (activePlatform() === "sharecode") return sharePreview()?.name || "Vermeil Share Code";
+    return selectedPackName() || (activePlatform() === "modrinth" ? "Modrinth Pack" : "CurseForge Pack");
+  };
+
+  const previewSubtitle = () => {
+    if (activePlatform() === "sharecode") {
+      const p = sharePreview();
+      return p
+        ? `${p.is_modpack ? `${p.base_pack_platform || "Official"} Modpack` : "Custom Collection"} · ${p.total_count} items`
+        : "Paste a VML token to preview";
+    }
+    return selectedFileName() || `Drop a ${activePlatform() === "modrinth" ? ".mrpack" : ".zip"} archive`;
+  };
+
+  const previewIconSrc = () => {
+    if (activePlatform() !== "sharecode") return undefined;
+    return resolveAssetUrl(sharePreview()?.icon_url);
+  };
+
+  const previewBannerMod = () => {
+    if (activePlatform() === "sharecode") {
+      return sharePreview()?.loader_type || "sharecode";
+    }
+    return activePlatform();
+  };
 
   return (
-    <div class="screen-enter import-screen">
-      {/* Top Header with Status Badges */}
-      <div class="page-header" style="margin-bottom: var(--space-4); display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap;">
-        <div class="page-title-group">
-          <div class="page-title">Import Instance</div>
-          <div class="page-subtitle">
-            // ARCHIVE EXTRACTION &amp; BLUEPRINT INGESTION
+    <div class="screen-enter setup-screen">
+      {/* ── Header ── */}
+      <header class="setup-header">
+        <div class="setup-header-left">
+          <button
+            type="button"
+            class="btn btn--sm btn--subtle setup-back-btn"
+            onClick={() => setActiveScreen("create-choose")}
+          >
+            <IconArrowLeft />
+            <span>Back</span>
+          </button>
+          <div class="setup-title-group">
+            <h1 class="setup-title">Import Instance</h1>
+            <p class="setup-subtitle">
+              Import a Modrinth .mrpack, CurseForge .zip, or Vermeil Share Code
+            </p>
           </div>
         </div>
-        <div style="display: flex; align-items: center; gap: 8px;">
-          <span class="bento-badge">
-            {activePlatform() === "sharecode" ? "VML TOKEN" : activePlatform() === "modrinth" ? "MRPACK ARCHIVE" : "CF ZIP ARCHIVE"}
+
+        <span
+          class="setup-status-pill"
+          classList={{ "setup-status-pill--ready": isReadyToImport() }}
+        >
+          <span class="setup-status-dot" />
+          <span>
+            {isReadyToImport()
+              ? "Ready"
+              : activePlatform() === "sharecode"
+                ? "Awaiting Scan"
+                : "Awaiting File"}
           </span>
-          <span class="bento-badge" classList={{ "bento-badge-live": isReadyToImport() }}>
-            <Show when={isReadyToImport()} fallback="AWAITING">
-              <span class="bento-badge-dot" /> READY
-            </Show>
-          </span>
-        </div>
-      </div>
+        </span>
+      </header>
 
-      {/* 2-Column Responsive Layout (fills width on all window sizes) */}
-      <div class="import-layout">
-        {/* Left Column: Form & Dropzone & Guides */}
-        <div class="import-main-column">
-          {/* ═══ BENTO 1: PLATFORM SELECTOR ═══ */}
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <div class="bento-card-title">
-                <IconLayers />
-                <span>Select Source Format</span>
-              </div>
-              <span class="bento-badge bento-badge-accent">3 PLATFORMS</span>
+      {/* ── Two-Column Flush-Bottom Workbench ── */}
+      <div class="setup-layout">
+        {/* Left: Unified Banded Panel with Locked Stage Height */}
+        <div class="setup-workbench">
+          {/* Band 1: Source Format Strip */}
+          <section class="setup-band">
+            <div class="setup-band-head">
+              <span class="setup-card-label">Source Format</span>
+              <span class="setup-card-meta">Drag &amp; drop auto-detects .mrpack and .zip</span>
             </div>
-            <div class="card-section-body">
-              <div class="import-format-grid">
-                {/* Modrinth Card */}
-                <div
-                  class="format-card"
-                  classList={{
-                    selected: activePlatform() === "modrinth",
-                    "is-modrinth": activePlatform() === "modrinth",
-                  }}
-                  onClick={() => {
-                    setActivePlatform("modrinth");
-                    setError(null);
-                    if (selectedPath() && selectedPath()!.toLowerCase().endsWith(".zip")) {
-                      setSelectedPath(null);
-                    }
-                  }}
-                >
-                  <div class="format-card-top">
-                    <div class="format-card-icon modrinth">
-                      <IconModrinth />
-                    </div>
-                    <span class="bento-badge">.MRPACK</span>
-                  </div>
-                  <div class="format-card-title">Modrinth Pack</div>
-                  <div class="format-card-desc">
-                    Native manifest with indexed hash downloads
-                  </div>
-                </div>
 
-                {/* CurseForge Card */}
-                <div
-                  class="format-card"
-                  classList={{
-                    selected: activePlatform() === "curseforge",
-                    "is-curseforge": activePlatform() === "curseforge",
-                  }}
-                  onClick={() => {
-                    setActivePlatform("curseforge");
-                    setError(null);
-                    if (selectedPath() && selectedPath()!.toLowerCase().endsWith(".mrpack")) {
-                      setSelectedPath(null);
-                    }
-                  }}
-                >
-                  <div class="format-card-top">
-                    <div class="format-card-icon curseforge">
-                      <IconCurseForge />
-                    </div>
-                    <span class="bento-badge">.ZIP</span>
-                  </div>
-                  <div class="format-card-title">CurseForge Pack</div>
-                  <div class="format-card-desc">
-                    Exported CurseForge zip archive
-                  </div>
-                </div>
-
-                {/* Share Code Card */}
-                <div
-                  class="format-card"
-                  classList={{
-                    selected: activePlatform() === "sharecode",
-                  }}
-                  onClick={() => {
-                    setActivePlatform("sharecode");
-                    setError(null);
-                  }}
-                >
-                  <div class="format-card-top">
-                    <div class="format-card-icon" style="color: var(--accent);">
-                      <IconShare2 />
-                    </div>
-                    <span class="bento-badge bento-badge-accent">VML CODE</span>
-                  </div>
-                  <div class="format-card-title">Share Code</div>
-                  <div class="format-card-desc">
-                    Serverless VML instance blueprint token
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* ═══ BENTO 2: ARCHIVE INGESTION ═══ */}
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <div class="bento-card-title">
-                <IconUpload />
-                <span>Archive Ingestion</span>
-              </div>
-              <span class="bento-badge">
-                {activePlatform() === "sharecode" ? "VML CODE" : "FILE DROP"}
-              </span>
-            </div>
-            <div class="card-section-body">
-              <Show
-                when={activePlatform() === "sharecode"}
-                fallback={
-                  <>
-                    {/* Sunken Dropzone Well */}
+            <div class="imp-source-strip" role="radiogroup" aria-label="Import source format">
+              <For each={SOURCE_OPTIONS}>
+                {(opt) => {
+                  const selected = () => activePlatform() === opt.id;
+                  return (
                     <div
-                      class="dropzone-well"
-                      classList={{ dragging: isDragging() }}
-                      onClick={handleBrowse}
+                      class={`imp-source-tile imp-source-tile--${opt.id}`}
+                      classList={{ selected: selected() }}
+                      role="radio"
+                      aria-checked={selected()}
+                      tabIndex={0}
+                      onClick={() => selectPlatform(opt.id)}
                       onKeyDown={(e) => {
                         if (e.key === "Enter" || e.key === " ") {
                           e.preventDefault();
-                          handleBrowse();
+                          selectPlatform(opt.id);
                         }
                       }}
-                      tabIndex={0}
-                      role="button"
-                      aria-label={`Browse for ${activePlatform() === "modrinth" ? ".mrpack" : ".zip"} file`}
                     >
-                      <div class="dropzone-icon">
-                        <IconUpload />
+                      <div class={`imp-source-icon imp-source-icon--${opt.id}`}>
+                        {renderSourceIcon(opt.id)}
                       </div>
-                      <div class="dropzone-title">
-                        {isDragging()
-                          ? "Release to drop file..."
-                          : `Drag & drop your ${activePlatform() === "modrinth" ? ".mrpack" : ".zip"} file here`}
-                      </div>
-                      <div class="dropzone-sub">
-                        Supports direct drag-and-drop from Windows Explorer, or click anywhere to browse local files.
+                      <div class="imp-source-text">
+                        <div class="imp-source-top">
+                          <span class="imp-source-title">{opt.title}</span>
+                          <span class="imp-source-ext">{opt.ext}</span>
+                        </div>
+                        <span class="imp-source-desc">{opt.desc}</span>
                       </div>
                     </div>
+                  );
+                }}
+              </For>
+            </div>
+          </section>
 
-                    {/* Selected File Card */}
-                    <Show when={selectedPath()}>
+          {/* Band 2: Locked-Height Stage (Archive Dropzone OR Share Code Inspector — NEVER expands outer panel) */}
+          <section class="setup-band setup-band--stage">
+            <div class="setup-band-head">
+              <span class="setup-card-label">
+                {activePlatform() === "sharecode" ? "Share Code Inspector" : "Archive File"}
+              </span>
+              <span class="setup-card-meta">
+                {activePlatform() === "sharecode"
+                  ? sharePreview()
+                    ? `${sharePreview()!.mod_count} Mods · ${sharePreview()!.shader_count} Shaders · ${sharePreview()!.resourcepack_count} Packs`
+                    : "Vermeil VML blueprint"
+                  : activePlatform() === "modrinth"
+                    ? "Modrinth .mrpack"
+                    : "CurseForge .zip export"}
+              </span>
+            </div>
+
+            <Show
+              when={activePlatform() === "sharecode"}
+              fallback={
+                <div class="imp-stage-body">
+                  <Show
+                    when={selectedPath()}
+                    fallback={
                       <div
-                        class="import-selected-file"
-                        classList={{
-                          modrinth: activePlatform() === "modrinth",
-                          curseforge: activePlatform() === "curseforge",
-                        }}
-                      >
-                        <div class="import-selected-left">
-                          <div
-                            class="import-selected-icon"
-                            classList={{
-                              modrinth: activePlatform() === "modrinth",
-                              curseforge: activePlatform() === "curseforge",
-                            }}
-                          >
-                            <IconFileText />
-                          </div>
-                          <div class="import-selected-meta">
-                            <div class="import-selected-name">{selectedFileName()}</div>
-                            <div class="import-selected-path">
-                              {selectedPath()}
-                            </div>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          class="btn btn--sm btn--ghost tip-right"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setSelectedPath(null);
-                          }}
-                          data-tip="Remove"
-                          aria-label="Remove selected file"
-                          style="color: var(--muted); padding: 4px 8px;"
-                        >
-                          <IconX />
-                        </button>
-                      </div>
-                    </Show>
-                  </>
-                }
-              >
-                <div class="setting-row">
-                  <div class="setting-text">
-                    <div class="setting-name">Vermeil Share Code Token</div>
-                    <div class="setting-desc">Paste a VML compressed blueprint token</div>
-                  </div>
-                  <div class="setting-control" style="flex: 1; max-width: 320px; display: flex; gap: 8px;">
-                    <input
-                      type="text"
-                      class="field-control field-control--text"
-                      style="flex: 1; font-family: var(--font-mono, monospace); font-size: 12px;"
-                      placeholder="e.g. VML-XXXX-XXXX"
-                      value={shareCodeText()}
-                      onInput={(e) => handleShareCodeInput(e.currentTarget.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === "Enter") {
-                          e.preventDefault();
-                          if (!isScanned()) {
-                            handleScanCode();
-                          } else if (isReadyToImport()) {
-                            handleImport();
+                        class={`imp-dropzone imp-dropzone--${activePlatform()}`}
+                        classList={{ dragging: isDragging() }}
+                        onClick={handleBrowse}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleBrowse();
                           }
-                        }
-                      }}
-                      spellcheck={false}
-                    />
+                        }}
+                        tabIndex={0}
+                        role="button"
+                        aria-label={`Browse for ${activePlatform() === "modrinth" ? ".mrpack" : ".zip"} archive`}
+                      >
+                        <div class={`imp-dropzone-icon imp-source-icon--${activePlatform()}`}>
+                          <IconUpload />
+                        </div>
+                        <div class="imp-dropzone-title">
+                          {isDragging()
+                            ? "Release to load archive"
+                            : `Drop your ${activePlatform() === "modrinth" ? ".mrpack" : ".zip"} file here`}
+                        </div>
+                        <div class="imp-dropzone-sub">
+                          Or click anywhere in this area to browse local files
+                        </div>
+                      </div>
+                    }
+                  >
+                    <div
+                      class={`imp-loaded-stage imp-loaded-stage--${activePlatform()}`}
+                      classList={{ dragging: isDragging() }}
+                    >
+                      <div class={`imp-loaded-file imp-loaded-file--${activePlatform()}`}>
+                        <div class={`imp-loaded-icon imp-source-icon--${activePlatform()}`}>
+                          <IconFileText />
+                        </div>
+                        <div class="imp-loaded-meta">
+                          <div class="imp-loaded-name">{selectedFileName()}</div>
+                          <div class="imp-loaded-path">{selectedPath()}</div>
+                        </div>
+                        <div class="imp-loaded-actions">
+                          <button
+                            type="button"
+                            class="btn btn--sm btn--subtle"
+                            onClick={handleBrowse}
+                            disabled={importing()}
+                          >
+                            <IconFolderOpen />
+                            <span>Change</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn--sm btn--subtle imp-icon-btn tip-right"
+                            data-tip="Remove file"
+                            aria-label="Remove selected file"
+                            onClick={() => {
+                              setSelectedPath(null);
+                              setError(null);
+                            }}
+                            disabled={importing()}
+                          >
+                            <IconX />
+                          </button>
+                        </div>
+                      </div>
+                      <span class="imp-loaded-hint">
+                        Drop another archive anywhere on this window to replace it
+                      </span>
+                    </div>
+                  </Show>
+
+                  <div class="imp-inline-tip">
                     <Show
-                      when={shareCodeText().trim().length > 0}
+                      when={activePlatform() === "modrinth"}
                       fallback={
-                        <button
-                          type="button"
-                          class="btn btn--neutral tip-right"
-                          data-tip="Paste code"
-                          onClick={handlePasteClipboard}
-                          disabled={scanning() || importing()}
-                          style="display: flex; align-items: center; justify-content: center; width: var(--control-height-md); height: var(--control-height-md); min-width: var(--control-height-md); padding: 0; flex-shrink: 0; align-self: stretch;"
-                        >
-                          <IconClipboard />
-                        </button>
+                        <span>
+                          <strong>How to export from CurseForge App:</strong> Open the pack → click the{" "}
+                          <strong>⋮</strong> menu → <strong>Export Profile</strong> → drop the resulting{" "}
+                          <code>.zip</code> above.
+                        </span>
                       }
                     >
-                      <button
-                        type="button"
-                        class="btn btn--neutral tip-right"
-                        data-tip="Clear code"
-                        onClick={() => handleShareCodeInput("")}
-                        disabled={scanning() || importing()}
-                        style="display: flex; align-items: center; justify-content: center; width: var(--control-height-md); height: var(--control-height-md); min-width: var(--control-height-md); padding: 0; flex-shrink: 0; align-self: stretch;"
-                      >
-                        <IconX />
-                      </button>
+                      <span>
+                        <strong>Where to get .mrpack files:</strong> Download any modpack release from Modrinth
+                        or export an existing pack — includes direct CDN links and SHA verification.
+                      </span>
                     </Show>
                   </div>
                 </div>
+              }
+            >
+              {/* Share Code Locked Stage: Fixed Input + Internally Scrolling Inspector Well + Fixed Tip */}
+              <div class="imp-stage-body">
+                <div class="imp-code-row">
+                  <input
+                    type="text"
+                    class="field-control field-control--text imp-code-input"
+                    placeholder="Paste share code (e.g. VML-XXXX-XXXX)"
+                    value={shareCodeText()}
+                    onInput={(e) => handleShareCodeInput(e.currentTarget.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        e.preventDefault();
+                        if (!isScanned()) {
+                          handleScanCode();
+                        } else if (isReadyToImport()) {
+                          handleImport();
+                        }
+                      }
+                    }}
+                    spellcheck={false}
+                  />
+                  <Show
+                    when={shareCodeText().trim().length > 0}
+                    fallback={
+                      <button
+                        type="button"
+                        class="btn btn--neutral imp-square-btn tip-right"
+                        data-tip="Paste from clipboard"
+                        aria-label="Paste share code from clipboard"
+                        onClick={handlePasteClipboard}
+                        disabled={scanning() || importing()}
+                      >
+                        <IconClipboard />
+                      </button>
+                    }
+                  >
+                    <button
+                      type="button"
+                      class="btn btn--neutral imp-square-btn tip-right"
+                      data-tip="Clear code"
+                      aria-label="Clear share code"
+                      onClick={() => handleShareCodeInput("")}
+                      disabled={scanning() || importing()}
+                    >
+                      <IconX />
+                    </button>
+                  </Show>
+                </div>
 
-                <Show when={sharePreview()}>
-                  {(p) => (
-                    <Show
-                      when={p().is_modpack}
-                      fallback={
-                        /* ─── CUSTOM INSTANCE: LIST MODS ─── */
-                        <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px;">
-                          <div class="setting-row" style="justify-content: space-between; border-left-color: var(--accent);">
-                            <div class="setting-info">
-                              <span class="setting-name">{p().name}</span>
-                              <span class="setting-desc">
-                                Custom Instance · {loaderLabel(p().loader_type)} {p().loader_version || ""} · Minecraft {p().game_version} · {p().total_count} total items
-                              </span>
+                {/* Locked-height Inspector Well: Empty placeholder ↔ Internally scrolled mod list */}
+                <div class="imp-share-well">
+                  <Show
+                    when={sharePreview()}
+                    fallback={
+                      <div class="imp-share-empty">
+                        <div class="imp-share-empty-icon">
+                          <IconPackage />
+                        </div>
+                        <div class="imp-share-empty-title">
+                          {scanning() ? "Scanning share code..." : "Ready to inspect blueprint"}
+                        </div>
+                        <div class="imp-share-empty-sub">
+                          {scanning()
+                            ? "Resolving loader, version, and included packages"
+                            : "Paste a VML token above and click Scan Code to review all mods, shaders, and resource packs here."}
+                        </div>
+                      </div>
+                    }
+                  >
+                    {(p) => (
+                      <div class="imp-share-preview">
+                        <div class="imp-share-head">
+                          <div class="imp-share-thumb">
+                            <Show when={resolveAssetUrl(p().icon_url)} fallback={<IconPackage />}>
+                              {(src) => <img src={src()} alt="" draggable={false} />}
+                            </Show>
+                          </div>
+                          <div class="imp-share-info">
+                            <div class="imp-share-name">{p().name}</div>
+                            <div class="imp-share-sub">
+                              {loaderLabel(p().loader_type)} {p().loader_version || ""} · Minecraft {p().game_version}
                             </div>
-                            <span class="badge" style="background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent);">
-                              Custom Collection
-                            </span>
                           </div>
+                          <span
+                            class="imp-share-kind"
+                            classList={{ "imp-share-kind--pack": p().is_modpack }}
+                          >
+                            {p().is_modpack
+                              ? p().base_pack_platform
+                                ? `${p().base_pack_platform} Pack`
+                                : "Official Pack"
+                              : "Custom Collection"}
+                          </span>
+                        </div>
 
-                          <div style="display: flex; justify-content: space-between; align-items: center; padding-top: 4px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
-                              Mod &amp; Content List ({p().items.length} items)
-                            </span>
-                            <span class="badge badge--sm" style="font-size: 10px;">
-                              {p().mod_count} Mods · {p().shader_count} Shaders · {p().resourcepack_count} Packs
-                            </span>
+                        <Show when={p().is_modpack}>
+                          <div class="imp-share-note">
+                            Official modpack ({p().mod_count} mods). Mods, configs, and overrides will be
+                            fetched directly from {p().base_pack_platform || "the official API"}.
                           </div>
+                        </Show>
 
-                          <div style="max-height: 280px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding-right: 2px;">
+                        <Show
+                          when={p().items.length > 0}
+                          fallback={
+                            <div class="imp-share-empty imp-share-empty--compact">
+                              <div class="imp-share-empty-sub">
+                                No extra custom modifications layered on top of this modpack.
+                              </div>
+                            </div>
+                          }
+                        >
+                          <div class="imp-share-list-head">
+                            <span>
+                              {p().is_modpack
+                                ? `Added Content (+${p().items.length})`
+                                : `Included Content (${p().items.length})`}
+                            </span>
+                            <span class="imp-share-counts">Scroll to inspect</span>
+                          </div>
+                          <div class="imp-share-items">
                             <For each={p().items}>
                               {(item) => (
                                 <div
-                                  class="setting-row"
-                                  style={`padding: 7px 10px; font-size: 11px; align-items: center; justify-content: space-between; border-left-color: ${item.enabled ? "var(--accent)" : "var(--border)"};`}
+                                  class="imp-share-item"
+                                  classList={{ "imp-share-item--disabled": !item.enabled }}
                                 >
-                                  <div style="display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1;">
-                                    <Show
-                                      when={resolveAssetUrl(item.icon_url)}
-                                      fallback={
-                                        <div style="width: 28px; height: 28px; border-radius: 4px; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-muted);">
-                                          <IconPuzzle />
-                                        </div>
-                                      }
-                                    >
-                                      {(iconSrc) => (
-                                        <img
-                                          src={iconSrc()}
-                                          alt=""
-                                          style="width: 28px; height: 28px; border-radius: 4px; object-fit: contain; background: rgba(0,0,0,0.3); flex-shrink: 0;"
-                                        />
-                                      )}
+                                  <div class="imp-share-item-icon">
+                                    <Show when={resolveAssetUrl(item.icon_url)} fallback={<IconPuzzle />}>
+                                      {(src) => <img src={src()} alt="" draggable={false} />}
                                     </Show>
-                                    <div style="display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1;">
-                                      <div style="display: flex; align-items: center; gap: 6px; min-width: 0;">
-                                        <span style="font-weight: 600; color: var(--text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 12px;">
-                                          {item.name}
-                                        </span>
-                                        <Show when={item.version}>
-                                          <span class="badge badge--sm" style="font-size: 9px; padding: 1px 5px; background: rgba(255,255,255,0.06); color: var(--text-muted); border: 1px solid var(--border); max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">
-                                            {item.version}
-                                          </span>
-                                        </Show>
-                                      </div>
-                                      <div style="display: flex; align-items: center; gap: 6px;">
-                                        <span class="badge badge--sm" style="font-size: 8.5px; padding: 0 4px;">
-                                          {item.category === "shader" ? "SHADER" : item.category === "resourcepack" ? "PACK" : "MOD"}
-                                        </span>
-                                        <span style="font-size: 10px; color: var(--text-muted);">{item.source}</span>
-                                      </div>
-                                    </div>
                                   </div>
-                                  <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
+                                  <div class="imp-share-item-main">
+                                    <span class="imp-share-item-name">{item.name}</span>
+                                    <Show when={item.version}>
+                                      <span class="imp-share-item-ver">{item.version}</span>
+                                    </Show>
+                                  </div>
+                                  <div class="imp-share-item-tags">
+                                    <span class="imp-share-item-cat">
+                                      {item.category === "shader"
+                                        ? "Shader"
+                                        : item.category === "resourcepack"
+                                          ? "Pack"
+                                          : "Mod"}
+                                    </span>
                                     <Show when={!item.enabled}>
-                                      <span class="badge badge--dim" style="font-size: 9px;">DISABLED</span>
+                                      <span class="imp-share-item-off">Off</span>
                                     </Show>
                                   </div>
                                 </div>
                               )}
                             </For>
                           </div>
-                        </div>
-                      }
-                    >
-                      {/* ─── MODPACK BLUEPRINT: NO NEED TO LIST 300 MODS, SHOW MODPACK API INFO ─── */}
-                      <div style="display: flex; flex-direction: column; gap: 10px; margin-top: 4px;">
-                        <div class="setting-row" style="justify-content: space-between; border-left-color: #1bd96a;">
-                          <div style="display: flex; align-items: center; gap: 12px;">
-                            <Show
-                              when={resolveAssetUrl(p().icon_url)}
-                              fallback={
-                                <div style="width: 38px; height: 38px; display: flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.05); border-radius: 4px;">
-                                  <IconPackage />
-                                </div>
-                              }
-                            >
-                              {(iconSrc) => (
-                                <img
-                                  src={iconSrc()}
-                                  alt="Modpack icon"
-                                  style="width: 38px; height: 38px; object-fit: contain; border-radius: 4px; background: rgba(0,0,0,0.3);"
-                                />
-                              )}
-                            </Show>
-                            <div class="setting-info">
-                              <span class="setting-name">{p().name}</span>
-                              <span class="setting-desc">
-                                {p().base_pack_platform || "Official"} Modpack · {loaderLabel(p().loader_type)} {p().loader_version || ""} · Minecraft {p().game_version}
-                              </span>
-                            </div>
-                          </div>
-                          <span class="badge" style="background: rgba(16, 185, 129, 0.15); color: #34d399; border: 1px solid rgba(16, 185, 129, 0.4);">
-                            {p().base_pack_platform ? `${p().base_pack_platform} Pack` : "Official Modpack"}
-                          </span>
-                        </div>
-
-                        <div class="spec-callout">
-                          <strong>Official Modpack Distribution:</strong>
-                          <span>
-                            This instance is based on an official modpack ({p().mod_count} mods). All mods, configs, scripts, and overrides will be fetched directly via the official {p().base_pack_platform || "modpack"} API without requiring individual mod resolution.
-                          </span>
-                        </div>
-
-                        <Show when={p().items.length > 0}>
-                          <div style="display: flex; flex-direction: column; gap: 6px; padding-top: 4px;">
-                            <span style="font-size: 11px; font-weight: 600; color: var(--text-muted); text-transform: uppercase;">
-                              Custom Modifications (+{p().items.length} mods added on top)
-                            </span>
-                            <div style="max-height: 180px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;">
-                              <For each={p().items}>
-                                {(item) => (
-                                  <div
-                                    class="setting-row"
-                                    style={`padding: 6px 10px; font-size: 11px; align-items: center; justify-content: space-between; border-left-color: ${item.enabled ? "var(--accent)" : "var(--border)"};`}
-                                  >
-                                    <div style="display: flex; align-items: center; gap: 8px; min-width: 0; flex: 1;">
-                                      <Show
-                                        when={resolveAssetUrl(item.icon_url)}
-                                        fallback={
-                                          <div style="width: 24px; height: 24px; border-radius: 4px; background: rgba(255,255,255,0.06); display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--text-muted);">
-                                            <IconPuzzle />
-                                          </div>
-                                        }
-                                      >
-                                        {(iconSrc) => (
-                                          <img
-                                            src={iconSrc()}
-                                            alt=""
-                                            style="width: 24px; height: 24px; border-radius: 4px; object-fit: contain; background: rgba(0,0,0,0.3); flex-shrink: 0;"
-                                          />
-                                        )}
-                                      </Show>
-                                      <div style="display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1;">
-                                        <span style="font-weight: 600; color: var(--text); text-overflow: ellipsis; overflow: hidden; white-space: nowrap; font-size: 11.5px;">
-                                          {item.name}
-                                        </span>
-                                        <Show when={item.version}>
-                                          <span class="badge badge--sm" style="font-size: 8.5px; padding: 0 4px; background: rgba(255,255,255,0.06); color: var(--text-muted); border: 1px solid var(--border);">
-                                            {item.version}
-                                          </span>
-                                        </Show>
-                                      </div>
-                                    </div>
-                                    <div style="display: flex; align-items: center; gap: 6px; flex-shrink: 0;">
-                                      <span class="badge badge--sm" style="font-size: 8.5px; padding: 0 4px;">{item.category.toUpperCase()}</span>
-                                      <Show when={!item.enabled}>
-                                        <span class="badge badge--dim" style="font-size: 8.5px;">DISABLED</span>
-                                      </Show>
-                                    </div>
-                                  </div>
-                                )}
-                              </For>
-                            </div>
-                          </div>
                         </Show>
                       </div>
-                    </Show>
-                  )}
-                </Show>
-              </Show>
-            </div>
-          </div>
-
-          {/* ═══ SECTION 3: INSTRUCTIONS & SPECIFICATIONS ═══ */}
-          <Show
-            when={activePlatform() === "sharecode"}
-            fallback={
-              <Show
-                when={activePlatform() === "modrinth"}
-                fallback={
-                  <div class="card-gamemode-section">
-                    <div class="card-section-header">
-                      <div class="bento-card-title">
-                        <IconInfo />
-                        <span>CurseForge App Export Instructions</span>
-                      </div>
-                      <span class="bento-badge">GUIDE</span>
-                    </div>
-                    <div class="card-section-body" style="display: flex; flex-direction: column; gap: 12px;">
-                      <div class="import-step-list">
-                        <div class="import-step-item">
-                          <span class="import-step-number">1</span>
-                          <span>Open the <strong>CurseForge App</strong> and click on the Minecraft modpack or profile you want to export.</span>
-                        </div>
-                        <div class="import-step-item">
-                          <span class="import-step-number">2</span>
-                          <span>Click the three dots menu (<strong>⋮</strong>) next to the Play button, then click <strong>Export Profile</strong> (or <em>Share Profile → Export as .zip</em>).</span>
-                        </div>
-                        <div class="import-step-item">
-                          <span class="import-step-number">3</span>
-                          <span>Ensure all mods and configs are checked, click <strong>Export</strong>, and drop or choose the resulting <code>.zip</code> file above.</span>
-                        </div>
-                      </div>
-
-                      <div class="spec-callout">
-                        <strong>Why .zip exports?</strong>
-                        <span>CurseForge share codes are temporary 7-day Overwolf client sessions without a public third-party API. The official <code>.zip</code> export contains your complete modpack manifest, options, and configs, and installs reliably in Vermeil.</span>
-                      </div>
-                    </div>
-                  </div>
-                }
-              >
-                <div class="card-gamemode-section">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconInfo />
-                      <span>Modrinth .mrpack Standard</span>
-                    </div>
-                    <span class="bento-badge bento-badge-accent">SPECIFICATION</span>
-                  </div>
-                  <div class="card-section-body" style="display: flex; flex-direction: column; gap: 10px;">
-                    <div class="setting-row" style="background: transparent; border: none; padding: 0;">
-                      <div class="setting-text">
-                        <div class="setting-name">Direct Signed CDN URLs</div>
-                        <div class="setting-desc">
-                          Unlike other platforms, <code>.mrpack</code> files contain signed CDN download links and SHA hashes for every mod, eliminating API rate-limits and blocked downloads.
-                        </div>
-                      </div>
-                    </div>
-                    <div class="setting-row" style="background: transparent; border: none; padding: 0;">
-                      <div class="setting-text">
-                        <div class="setting-name">Where to find .mrpack files</div>
-                        <div class="setting-desc">
-                          Download any modpack release directly from <span style="color: #1bd96a; font-weight: 600;">Modrinth.com</span> by choosing "Download .mrpack", or export one from other launchers.
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-            }
-          >
-            <div class="card-gamemode-section">
-              <div class="card-section-header">
-                <div class="bento-card-title">
-                  <IconInfo />
-                  <span>Vermeil Share Codes</span>
-                </div>
-                <span class="bento-badge">SPECIFICATION</span>
-              </div>
-              <div class="card-section-body" style="display: flex; flex-direction: column; gap: 10px;">
-                <div class="setting-row" style="background: transparent; border: none; padding: 0;">
-                  <div class="setting-text">
-                    <div class="setting-name">How to generate a Share Code</div>
-                    <div class="setting-desc">
-                      Open any instance in your Library and click the <strong>Share Code</strong> icon in the top-right action bar to copy its code (e.g. <code>VML-XXXX-XXXX</code> or <code>VML...</code>) to your clipboard.
-                    </div>
-                  </div>
-                </div>
-                <div class="setting-row" style="background: transparent; border: none; padding: 0;">
-                  <div class="setting-text">
-                    <div class="setting-name">Verified Content Resolution</div>
-                    <div class="setting-desc">
-                      All mods, shaders, and resource packs are fetched directly from official Modrinth and CurseForge CDNs with cryptographic SHA-1 verification. Mods whose authors disabled third-party distribution on CurseForge will prompt for manual download.
-                    </div>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </Show>
-        </div>
-
-        {/* Right Column: Manifest Blueprint Station & Actions */}
-        <div class="import-sidebar-column">
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <div class="bento-card-title">
-                <IconFileText />
-                <span>Manifest Blueprint</span>
-              </div>
-              <span class="bento-badge bento-badge-accent">LIVE PREVIEW</span>
-            </div>
-            <div class="card-section-body" style="gap: 12px;">
-              {/* Instance Card Preview */}
-              <div class="inst-card-preview">
-                <div
-                  class={`inst-thumb-avatar ${
-                    activePlatform() === "modrinth"
-                      ? "green"
-                      : activePlatform() === "curseforge"
-                        ? "orange"
-                        : "purple"
-                  }`}
-                >
-                  <Show
-                    when={activePlatform() !== "sharecode"}
-                    fallback={<IconShare2 />}
-                  >
-                    <Show
-                      when={activePlatform() === "modrinth"}
-                      fallback={<IconCurseForge />}
-                    >
-                      <IconModrinth />
-                    </Show>
+                    )}
                   </Show>
                 </div>
-                <div class="inst-preview-meta">
-                  <div class="inst-preview-title">
-                    {activePlatform() === "sharecode"
-                      ? sharePreview()?.name || "Vermeil Share Code"
-                      : selectedPackName() || (activePlatform() === "modrinth" ? "Modrinth Pack" : "CurseForge Profile")}
-                  </div>
-                  <div class="inst-preview-sub">
-                    {activePlatform() === "sharecode"
-                      ? sharePreview()
-                        ? `${loaderLabel(sharePreview()!.loader_type)} · MC ${sharePreview()!.game_version}`
-                        : "Awaiting share code"
-                      : selectedFileName() || "No archive chosen"}
-                  </div>
-                  <div class="inst-preview-badges">
-                    <span class="bento-badge">
-                      {activePlatform() === "sharecode"
-                        ? sharePreview()?.game_version || "VML"
-                        : activePlatform() === "modrinth"
-                          ? ".mrpack"
-                          : ".zip"}
-                    </span>
-                    <span
-                      class="bento-badge"
-                      style={
-                        activePlatform() === "modrinth"
-                          ? "background:rgba(27,217,106,0.15);color:#4ade80;border:1px solid rgba(27,217,106,0.4);"
+
+                <div class="imp-inline-tip">
+                  <span>
+                    <strong>Generate a code:</strong> Open any instance in your Library and click the{" "}
+                    <strong>Share</strong> icon in the top bar.
+                  </span>
+                </div>
+              </div>
+            </Show>
+          </section>
+        </div>
+
+        {/* Right: Flush-Height Cartridge Preview & Action Dock */}
+        <aside class="setup-sidebar">
+          <div class="setup-summary-card">
+            {/* Library-matched Preview Cartridge */}
+            <div class={`setup-preview-cartridge setup-preview-cartridge--${previewBannerMod()}`}>
+              <div class="setup-preview-banner">
+                <div class={`setup-preview-icon imp-source-icon--${activePlatform()}`}>
+                  <Show when={previewIconSrc()} fallback={renderSourceIcon(activePlatform())}>
+                    {(src) => <img src={src()} alt="" draggable={false} />}
+                  </Show>
+                </div>
+                <div class="setup-preview-pills">
+                  <Show
+                    when={activePlatform() === "sharecode" && sharePreview()}
+                    fallback={
+                      <span class={`imp-format-pill imp-format-pill--${activePlatform()}`}>
+                        {activePlatform() === "modrinth"
+                          ? "Modrinth .mrpack"
                           : activePlatform() === "curseforge"
-                            ? "background:rgba(241,100,54,0.15);color:#fb923c;border:1px solid rgba(241,100,54,0.4);"
-                            : "background:color-mix(in srgb, var(--accent) 15%, transparent);color:var(--accent);border:1px solid color-mix(in srgb, var(--accent) 40%, transparent);"
-                      }
-                    >
-                      {activePlatform() === "sharecode"
-                        ? sharePreview()
-                          ? loaderLabel(sharePreview()!.loader_type)
-                          : "Blueprint"
-                        : activePlatform() === "modrinth"
-                          ? "Modrinth"
-                          : "CurseForge"}
-                    </span>
-                  </div>
+                            ? "CurseForge .zip"
+                            : "VML Share Code"}
+                      </span>
+                    }
+                  >
+                    {(p) => (
+                      <span class={`badge ${loaderBadgeClass(p().loader_type)}`}>
+                        {loaderLabel(p().loader_type)} {p().game_version}
+                      </span>
+                    )}
+                  </Show>
                 </div>
               </div>
-
-              {/* Specification Table */}
-              <div class="spec-table">
-                <div class="spec-row">
-                  <span class="spec-label">Source Platform</span>
-                  <span class="spec-val">
-                    {activePlatform() === "sharecode"
-                      ? "Vermeil Share Code"
-                      : activePlatform() === "modrinth"
-                        ? "Modrinth"
-                        : "CurseForge"}
-                  </span>
-                </div>
-                <div class="spec-row">
-                  <span class="spec-label">
-                    {activePlatform() === "sharecode" ? "Blueprint Type" : "Package Format"}
-                  </span>
-                  <span class="spec-val">
-                    {activePlatform() === "sharecode"
-                      ? sharePreview()
-                        ? (sharePreview()!.is_modpack ? `${sharePreview()!.base_pack_platform || "Official"} Modpack` : "Custom Instance")
-                        : (isScanned() ? "Unknown" : "Share Code")
-                      : activePlatform() === "modrinth"
-                        ? ".mrpack archive"
-                        : ".zip export"}
-                  </span>
-                </div>
-                <div class="spec-row">
-                  <span class="spec-label">
-                    {activePlatform() === "sharecode" ? "Content Count" : "Archive File"}
-                  </span>
-                  <span
-                    class="spec-val"
-                    style="max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;"
-                  >
-                    {activePlatform() === "sharecode"
-                      ? sharePreview()
-                        ? `${sharePreview()!.total_count} items (${sharePreview()!.mod_count}M / ${sharePreview()!.shader_count}S / ${sharePreview()!.resourcepack_count}RP)`
-                        : "None"
-                      : selectedFileName() || "None"}
-                  </span>
-                </div>
-                <div class="spec-row">
-                  <span class="spec-label">
-                    {activePlatform() === "sharecode" ? "Loader / MC" : "Overrides"}
-                  </span>
-                  <span class="spec-val active-tag">
-                    {activePlatform() === "sharecode"
-                      ? sharePreview()
-                        ? `${loaderLabel(sharePreview()!.loader_type)} ${sharePreview()!.game_version}`
-                        : "—"
-                      : "Extracted"}
-                  </span>
-                </div>
-                <div class="spec-row">
-                  <span class="spec-label">Status</span>
-                  <span
-                    class="spec-val"
-                    classList={{
-                      "active-tag": isReadyToImport(),
-                      "spec-val-warning": !isReadyToImport(),
-                    }}
-                  >
-                    {isReadyToImport()
-                      ? "Ready to import"
-                      : activePlatform() === "sharecode"
-                        ? (isScanned() ? "Ready to import" : "Awaiting scan")
-                        : "Awaiting archive"}
-                  </span>
-                </div>
+              <div class="setup-preview-body">
+                <div class="setup-preview-name">{previewTitle()}</div>
+                <div class="setup-preview-sub">{previewSubtitle()}</div>
               </div>
+            </div>
 
-              {/* Error Display */}
-              <Show when={error()}>
-                <div
-                  style="display: flex; align-items: flex-start; gap: 8px; padding: 10px 12px; background: var(--danger-soft); border: 1px solid var(--danger); border-left: 3px solid var(--danger); color: var(--danger); font-size: 11px; line-height: 1.4;"
+            {/* Compact Spec Readout */}
+            <div class="setup-spec-list">
+              <div class="setup-spec-row">
+                <span class="setup-spec-k">Source</span>
+                <span class={`setup-spec-v imp-spec-v--${activePlatform()}`}>
+                  {activePlatform() === "sharecode"
+                    ? "Vermeil Share Code"
+                    : activePlatform() === "modrinth"
+                      ? "Modrinth"
+                      : "CurseForge"}
+                </span>
+              </div>
+              <div class="setup-spec-row">
+                <span class="setup-spec-k">
+                  {activePlatform() === "sharecode" ? "Type" : "Format"}
+                </span>
+                <span class="setup-spec-v">
+                  {activePlatform() === "sharecode"
+                    ? sharePreview()
+                      ? sharePreview()!.is_modpack
+                        ? "Official Modpack"
+                        : "Custom Collection"
+                      : "VML Token"
+                    : activePlatform() === "modrinth"
+                      ? ".mrpack archive"
+                      : ".zip export"}
+                </span>
+              </div>
+              <div class="setup-spec-row">
+                <span class="setup-spec-k">
+                  {activePlatform() === "sharecode" ? "Contents" : "Archive"}
+                </span>
+                <span class="setup-spec-v setup-spec-v--clip">
+                  {activePlatform() === "sharecode"
+                    ? sharePreview()
+                      ? `${sharePreview()!.total_count} items`
+                      : "Not scanned"
+                    : selectedFileName() || "None selected"}
+                </span>
+              </div>
+              <div class="setup-spec-row">
+                <span class="setup-spec-k">Status</span>
+                <span
+                  class="setup-spec-v"
+                  classList={{
+                    "setup-spec-v--ok": isReadyToImport(),
+                    "setup-spec-v--muted": !isReadyToImport(),
+                  }}
                 >
+                  {isReadyToImport()
+                    ? "Ready to import"
+                    : activePlatform() === "sharecode"
+                      ? "Awaiting scan"
+                      : "Awaiting file"}
+                </span>
+              </div>
+            </div>
+
+            {/* Pinned Bottom Error + Actions */}
+            <div class="setup-dock-footer">
+              <Show when={error()}>
+                <div class="imp-error-box">
                   <IconAlertTriangle />
                   <span>{error()}</span>
                 </div>
               </Show>
 
-              {/* Sandbox Callout Box */}
-              <div class="spec-callout">
-                <strong>Zero-Friction Sandbox:</strong>
-                <span>
-                  {activePlatform() === "sharecode"
-                    ? "Instances are built in complete isolation with independent configs, client options, and save data."
-                    : "Archives are unpacked directly into your local instances directory with all manifest dependencies verified."}
-                </span>
-              </div>
-
-              {/* Action Buttons */}
-              <div class="actions-footer">
+              <div class="setup-actions">
                 <button
                   type="button"
-                  class="btn btn--neutral btn--lg"
-                  style="flex: 1;"
+                  class="btn btn--neutral btn--lg setup-btn-cancel"
                   onClick={() => setActiveScreen("create-choose")}
                   disabled={importing()}
                 >
-                  <IconX /> Cancel
+                  Cancel
                 </button>
                 <Show
                   when={activePlatform() === "sharecode" && !isScanned()}
@@ -1008,50 +815,41 @@ const ImportInstance: Component = () => {
                     <button
                       type="button"
                       class="btn btn--primary btn--lg create-submit-btn"
-                      style="flex: 2;"
                       onClick={handleImport}
                       disabled={importing() || !isReadyToImport()}
                     >
-                      <Show when={importing()} fallback={<><IconCheck /> Import Instance</>}>
-                        Import Instance
-                      </Show>
+                      <IconCheck />
+                      <span>{importing() ? "Importing..." : "Import Instance"}</span>
                     </button>
                   }
                 >
                   <button
                     type="button"
                     class="btn btn--primary btn--lg create-submit-btn"
-                    style="flex: 2;"
                     onClick={handleScanCode}
                     disabled={scanning() || shareCodeText().trim().length === 0}
                   >
-                    <Show when={scanning()} fallback={<><IconSearch /> Scan Code</>}>
-                      Scan Code
-                    </Show>
+                    <IconSearch />
+                    <span>{scanning() ? "Scanning..." : "Scan Code"}</span>
                   </button>
                 </Show>
               </div>
 
-              {/* Hint text */}
-              <div class="create-hint-text">
+              <p class="setup-hint">
                 <Show
                   when={isReadyToImport()}
                   fallback={
-                    <span>
-                      {activePlatform() === "sharecode"
-                        ? (isScanned()
-                            ? "Code verified. Click Import Instance to begin installation."
-                            : "Paste a share code and click Scan Code to inspect.")
-                        : "Drop archive or click anywhere in the well to browse."}
-                    </span>
+                    activePlatform() === "sharecode"
+                      ? "Paste a code and scan it to inspect its contents before importing."
+                      : "Drop an archive anywhere or click the dropzone to select one."
                   }
                 >
-                  Ready to install. Click Import Instance to download all verified content.
+                  Unpacks into an isolated instance directory with verified downloads.
                 </Show>
-              </div>
+              </p>
             </div>
           </div>
-        </div>
+        </aside>
       </div>
     </div>
   );
