@@ -6092,7 +6092,12 @@ select.field-input[size] { appearance: none; }
   width: 100%;
   padding-top: 6px !important;
 }
-@media (min-width: 1200px) {
+@media (min-width: 1200px) and (min-height: 860px) {
+  .inst-card-grid {
+    gap: 14px !important;
+  }
+}
+@media (min-width: 1500px) and (min-height: 1020px) {
   .inst-card-grid {
     gap: 16px !important;
   }
@@ -6113,7 +6118,7 @@ select.field-input[size] { appearance: none; }
   }
 }
 
-/* ── Specific card refinements in inst-card-grid — Tactile Bento 3D Styling ── */
+/* ── Specific card refinements in inst-card-grid — Obsidian Studio Fixed-Height Grid ── */
 .inst-card-grid:not(.compact) .card--mod {
   position: relative;
   display: flex;
@@ -6121,23 +6126,27 @@ select.field-input[size] { appearance: none; }
   background: var(--surface-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 14px;
-  min-height: 176px;
+  padding: 11px 13px;
+  height: 164px;
+  min-height: 164px;
+  max-height: 164px;
   box-sizing: border-box;
   cursor: pointer;
   overflow: hidden;
   box-shadow: none;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  transition: border-color 0.14s ease, background 0.14s ease, outline-color 0.14s ease;
 }
 .inst-card-grid:not(.compact) .card--mod:hover {
-  border-color: var(--accent);
+  border-color: transparent;
+  outline: 1.5px solid var(--accent);
+  outline-offset: -1.5px;
   background: var(--surface-raised);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
-  transform: translateY(-2px);
+  box-shadow: none;
+  transform: none;
   z-index: 2;
 }
 .inst-card-grid:not(.compact) .card--mod:active {
-  transform: translateY(1px);
+  transform: none;
   box-shadow: none;
 }
 .inst-card-grid:not(.compact) .card--mod.mod-item-selected {
@@ -6208,6 +6217,7 @@ select.field-input[size] { appearance: none; }
   margin-top: 2px;
 }
 .inst-card-grid .mod-card-desc {
+  flex: 0 0 auto;
   font-size: 11.5px;
   color: var(--muted);
   line-height: 1.45;
@@ -6215,17 +6225,19 @@ select.field-input[size] { appearance: none; }
   overflow: hidden;
   display: -webkit-box;
   -webkit-line-clamp: 2;
+  line-clamp: 2;
   -webkit-box-orient: vertical;
-  margin: 6px 0 8px;
+  margin: 4px 0 6px;
 }
 .inst-card-grid .mod-card-tags {
+  flex-shrink: 0;
   display: flex;
   gap: 6px;
   align-items: center;
   overflow: hidden;
   white-space: nowrap;
   height: 22px;
-  margin-bottom: 8px;
+  margin-bottom: 6px;
 }
 .inst-card-grid .mod-tag {
   font-size: 10.5px;
@@ -6248,12 +6260,15 @@ select.field-input[size] { appearance: none; }
   color: var(--text-muted);
 }
 .inst-card-grid .mod-card-footer {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
   margin-top: auto;
   padding-top: 8px;
   border-top: 1px solid var(--border);
+  gap: 8px;
+  min-width: 0;
 }
 .inst-card-grid .mod-card-meta {
   font-family: var(--font-mono);
@@ -6262,6 +6277,14 @@ select.field-input[size] { appearance: none; }
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.inst-card-grid .mod-card-actions {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 .inst-card-grid .mod-meta-stat {
   display: inline-flex;
@@ -6274,53 +6297,77 @@ select.field-input[size] { appearance: none; }
   color: var(--text-faint);
 }
 
-/* Widescreen Scaling (>= 1200px) — Expands card size, padding & description depth to match Modpacks */
-@media (min-width: 1200px) {
+/* Height-aware Widescreen Scaling — keeps 4x3 = 12 cards fitting cleanly with zero scrollbar */
+@media (min-width: 1200px) and (min-height: 860px) {
   .inst-card-grid:not(.compact) .card--mod {
-    min-height: 232px;
-    padding: 16px 18px;
+    height: 192px;
+    min-height: 192px;
+    max-height: 192px;
+    padding: 14px 16px;
   }
   .inst-card-grid:not(.compact) .mod-card-header {
-    gap: 12px;
-    margin-bottom: 8px;
+    gap: 11px;
+    margin-bottom: 6px;
   }
   .inst-card-grid:not(.compact) .mod-card-icon {
-    width: 50px;
-    height: 50px;
+    width: 46px;
+    height: 46px;
   }
   .inst-card-grid:not(.compact) .mod-card-icon svg {
+    width: 24px;
+    height: 24px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-icon--companion img {
     width: 26px;
     height: 26px;
   }
-  .inst-card-grid:not(.compact) .mod-card-icon--companion img {
-    width: 28px;
-    height: 28px;
-  }
   .inst-card-grid:not(.compact) .mod-card-name {
-    font-size: 14.5px;
+    font-size: 14px;
   }
   .inst-card-grid:not(.compact) .mod-card-author {
-    font-size: 12px;
+    font-size: 11.5px;
   }
   .inst-card-grid:not(.compact) .mod-card-desc {
     font-size: 12px;
-    height: 52px;
-    -webkit-line-clamp: 3;
+    height: 36px;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
     line-height: 1.45;
-    margin: 8px 0 10px;
+    margin: 6px 0 8px;
   }
   .inst-card-grid:not(.compact) .mod-card-tags {
-    height: 24px;
+    height: 23px;
+    margin-bottom: 8px;
   }
   .inst-card-grid:not(.compact) .mod-tag {
     font-size: 11px;
-    padding: 2.5px 8px;
+    padding: 2px 7.5px;
   }
   .inst-card-grid:not(.compact) .mod-card-footer {
-    padding-top: 10px;
+    padding-top: 9px;
   }
   .inst-card-grid:not(.compact) .mod-card-actions .btn {
     font-size: 12px;
+  }
+}
+
+/* Large / High-Resolution Displays (>= 1500x1020) — 3-line description depth */
+@media (min-width: 1500px) and (min-height: 1020px) {
+  .inst-card-grid:not(.compact) .card--mod {
+    height: 212px;
+    min-height: 212px;
+    max-height: 212px;
+    padding: 15px 17px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-icon {
+    width: 48px;
+    height: 48px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-desc {
+    height: 52px;
+    -webkit-line-clamp: 3;
+    line-clamp: 3;
+    margin: 6px 0 9px;
   }
 }
 
@@ -6332,11 +6379,11 @@ select.field-input[size] { appearance: none; }
   gap: 8px !important;
   width: 100%;
   padding-top: 4px !important;
-  padding-bottom: 56px !important;
+  padding-bottom: 0 !important;
 }
-@media (min-width: 1200px) {
+@media (min-width: 1200px) and (min-height: 920px) {
   .inst-card-grid.compact {
-    gap: 12px !important;
+    gap: 10px !important;
   }
 }
 @media (max-width: 780px) {
@@ -6358,33 +6405,37 @@ select.field-input[size] { appearance: none; }
   row-gap: 2px !important;
   align-items: center !important;
   padding: 8px 12px !important;
-  min-height: 72px !important;
-  height: 72px !important;
-  max-height: 72px !important;
+  min-height: 74px !important;
+  height: 74px !important;
+  max-height: 74px !important;
   box-sizing: border-box !important;
   overflow: hidden !important;
   background: var(--surface-panel) !important;
   border: 1px solid var(--border) !important;
   cursor: pointer !important;
-  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease !important;
+  transition: border-color 0.14s ease, background 0.14s ease, outline-color 0.14s ease !important;
   border-radius: var(--radius-md);
 }
 
-@media (min-width: 1200px) {
+@media (min-width: 1200px) and (min-height: 920px) {
   .inst-card-grid.compact .card--mod {
     grid-template-columns: auto 1fr 156px !important;
-    min-height: 100px !important;
-    padding: 14px 18px !important;
-    column-gap: 16px !important;
-    row-gap: 5px !important;
+    min-height: 88px !important;
+    height: 88px !important;
+    max-height: 88px !important;
+    padding: 10px 16px !important;
+    column-gap: 14px !important;
+    row-gap: 3px !important;
   }
 }
 
 .inst-card-grid.compact .card--mod:hover {
   background: var(--surface-raised) !important;
-  border-color: var(--accent) !important;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.4) !important;
-  transform: translateY(-2px) !important;
+  border-color: transparent !important;
+  outline: 1.5px solid var(--accent) !important;
+  outline-offset: -1.5px !important;
+  box-shadow: none !important;
+  transform: none !important;
   z-index: 2 !important;
 }
 .inst-card-grid.compact .card--mod:has([data-tip]:hover) {

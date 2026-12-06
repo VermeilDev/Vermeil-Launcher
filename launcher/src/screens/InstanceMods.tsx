@@ -769,6 +769,7 @@ const InstanceMods: Component = () => {
   // (12 items per page) matching BrowseModpacks for consistency and visual unity.
   const PAGE_SIZE = 12;
   const [installedPage, setInstalledPage] = createSignal(1);
+  const [favoritesPage, setFavoritesPage] = createSignal(1);
   const [modSource, setModSource] = createSignal<"modrinth" | "curseforge">("modrinth");
   /** Project shown in the detail overlay, if any. */
   const [detailMod, setDetailMod] = createSignal<ModHit | null>(null);
@@ -1542,7 +1543,28 @@ const InstanceMods: Component = () => {
     return mods.slice(start, start + size);
   };
 
-  // Push pagination state into the dock when Browse or Installed has multiple pages.
+  const favoritesTotalPages = () => Math.max(1, Math.ceil(instanceFavorites().length / PAGE_SIZE));
+  const goToFavoritesPage = (page: number) => {
+    if (page < 1 || page > favoritesTotalPages()) return;
+    setFavoritesPage(page);
+  };
+  createEffect(() => {
+    favoritesFilter();
+    favoritesSearch();
+    favoritesSort();
+    activeInstanceId();
+    setFavoritesPage(1);
+  });
+  createEffect(() => {
+    const total = favoritesTotalPages();
+    if (favoritesPage() > total) setFavoritesPage(total);
+  });
+  const pagedFavorites = () => {
+    const start = (favoritesPage() - 1) * PAGE_SIZE;
+    return instanceFavorites().slice(start, start + PAGE_SIZE);
+  };
+
+  // Push pagination state into the dock when Browse, Installed, or Favorites has multiple pages.
   createEffect(() => {
     if (mainTab() !== "content") {
       setDockPagination(null);
@@ -1556,6 +1578,8 @@ const InstanceMods: Component = () => {
       }
     } else if (contentTab() === "installed" && installedTotalPages() > 1) {
       setDockPagination({ current: installedPage(), total: installedTotalPages(), onPageChange: goToInstalledPage });
+    } else if (contentTab() === "favorites" && favoritesTotalPages() > 1) {
+      setDockPagination({ current: favoritesPage(), total: favoritesTotalPages(), onPageChange: goToFavoritesPage });
     } else {
       setDockPagination(null);
     }
@@ -3716,7 +3740,7 @@ const InstanceMods: Component = () => {
 
             <Show when={instanceFavorites().length > 0}>
               <div class={`inst-card-grid ${viewMode() === "compact" ? "compact" : ""}`}>
-                <For each={instanceFavorites()}>
+                <For each={pagedFavorites()}>
                   {(fav) => {
                     const compat = checkFavCompatibility(fav);
                     const installed = isModInstalled(fav.project_id);
