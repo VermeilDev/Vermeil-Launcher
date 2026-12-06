@@ -213,7 +213,7 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 .main.screen-home .bottom-scrim,
 .main.screen-skins .bottom-scrim,
 .main.screen-account .bottom-scrim,
-.main:has(.instance-screen--logs) .bottom-scrim {
+.main.screen-mods .bottom-scrim {
   opacity: 0;
 }
 
@@ -568,15 +568,18 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   scroll-padding-bottom: 0;
 }
 
-/* The Skins screen is a full-bleed Open Locker Stage — zero padding so the
-   starfield and 3D stage fill the entire window seamlessly edge-to-edge. */
+/* The Skins, Account, and Instance (Studio Split Rail) screens fill the viewport edge-to-edge. */
 .content.screen-skins,
-.content.screen-account {
+.content.screen-account,
+.content.screen-mods {
   padding: 0;
   scroll-padding-bottom: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
+}
+.content.dock-hidden.screen-mods {
+  padding-bottom: 0;
 }
 
 /* The Logs tab on an Instance screen is a full-height console — fills the exact
