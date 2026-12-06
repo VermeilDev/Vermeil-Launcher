@@ -210,9 +210,9 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   transition: opacity 0.22s ease;
 }
 .main:has(.content.dock-hidden) .bottom-scrim,
-.main:has(.home-screen) .bottom-scrim,
-.main:has(.skins-screen) .bottom-scrim,
-.main:has(.account-screen) .bottom-scrim,
+.main.screen-home .bottom-scrim,
+.main.screen-skins .bottom-scrim,
+.main.screen-account .bottom-scrim,
 .main:has(.instance-screen--logs) .bottom-scrim {
   opacity: 0;
 }
@@ -570,8 +570,8 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 
 /* The Skins screen is a full-bleed Open Locker Stage — zero padding so the
    starfield and 3D stage fill the entire window seamlessly edge-to-edge. */
-.content:has(.skins-screen),
-.content:has(.account-screen) {
+.content.screen-skins,
+.content.screen-account {
   padding: 0;
   scroll-padding-bottom: 0;
   overflow: hidden;
@@ -589,7 +589,7 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 
 /* The Settings screen features an anchored Top Shelf Deck with contained
    Bento Grid scrolling — scrollbar attaches directly to the content canvas. */
-.content:has(.settings-screen-container) {
+.content.screen-settings {
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -599,35 +599,41 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 
 /* The Home screen is a full-viewport two-stage snap console (Launch Stage ↔ News Deck).
    Zero outer padding so both stages fill 100% of the content viewport cleanly. */
-.content:has(.home-screen) {
+.content.screen-home {
   padding: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
   scroll-padding-bottom: 0;
 }
-.content.dock-hidden:has(.home-screen) {
+.content.dock-hidden.screen-home {
   padding-bottom: 0;
 }
 
 /* The Library screen uses flex column flow so the secondary bento deck (Screenshots + Hub)
    anchors cleanly to the bottom of the viewport on tall/widescreen displays without leaving empty space. */
-.content:has(.library-screen) {
+.content.screen-library {
   display: flex;
   flex-direction: column;
 }
 
 /* Custom Setup & Import Instance use a locked full-height flush-bottom workbench so
    both columns terminate on the same baseline and Share Code mod lists scroll internally. */
-.content:has(.setup-screen) {
+.content.screen-create-custom,
+.content.screen-create-import {
   display: flex;
   flex-direction: column;
   overflow: hidden;
 }
 @media (max-width: 980px), (max-height: 620px) {
-  .content:has(.setup-screen) {
+  .content.screen-create-custom,
+  .content.screen-create-import {
     overflow-y: auto;
   }
+}
+
+.content > .screen-enter {
+  contain: style;
 }
 
 

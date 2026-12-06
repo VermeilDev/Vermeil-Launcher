@@ -3,6 +3,47 @@
 
 import { invoke } from "@tauri-apps/api/core";
 
+// Lightweight in-memory read cache + in-flight deduplication for static and
+// slow IPC lookups (version manifests, Mojang news, system specs, settings).
+interface CacheEntry { value: unknown; expiresAt: number }
+const _ipcCache = new Map<string, CacheEntry>();
+const _ipcInflight = new Map<string, Promise<unknown>>();
+const META_TTL_MS = 5 * 60 * 1000;
+const DISK_STAT_TTL_MS = 30 * 1000;
+const SETTINGS_TTL_MS = 5 * 1000;
+
+function cachedInvoke<T>(key: string, ttlMs: number, fetcher: () => Promise<T>): Promise<T> {
+  const now = Date.now();
+  const hit = _ipcCache.get(key);
+  if (hit && hit.expiresAt > now) return Promise.resolve(hit.value as T);
+
+  const pending = _ipcInflight.get(key);
+  if (pending) return pending as Promise<T>;
+
+  const req = fetcher()
+    .then((val) => {
+      _ipcCache.set(key, { value: val, expiresAt: ttlMs === Infinity ? Infinity : Date.now() + ttlMs });
+      _ipcInflight.delete(key);
+      return val;
+    })
+    .catch((err) => {
+      _ipcInflight.delete(key);
+      throw err;
+    });
+  _ipcInflight.set(key, req);
+  return req;
+}
+
+export function invalidateIpcCache(prefix?: string) {
+  if (!prefix) {
+    _ipcCache.clear();
+    return;
+  }
+  for (const key of _ipcCache.keys()) {
+    if (key === prefix || key.startsWith(prefix)) _ipcCache.delete(key);
+  }
+}
+
 // App commands
 export const showWindow = () => invoke<void>("show_window");
 
@@ -379,15 +420,41 @@ export const importShareCode = (code: string) => invoke<Instance>("import_share_
 
 // Meta commands
 export const getGameVersions = (includeSnapshots: boolean) =>
-  invoke<GameVersion[]>("get_game_versions", { includeSnapshots });
-export const getFabricLoaderVersions = () => invoke<FabricVersion[]>("get_fabric_loader_versions");
-export const getFabricGameVersions = () => invoke<string[]>("get_fabric_game_versions");
-export const getQuiltLoaderVersions = () => invoke<FabricVersion[]>("get_quilt_loader_versions");
-export const getNeoforgeVersions = (gameVersion: string) => invoke<FabricVersion[]>("get_neoforge_versions", { gameVersion });
-export const getNeoforgeGameVersions = () => invoke<string[]>("get_neoforge_game_versions");
-export const getForgeVersions = (gameVersion: string) => invoke<FabricVersion[]>("get_forge_versions", { gameVersion });
-export const getForgeGameVersions = () => invoke<string[]>("get_forge_game_versions");
-export const getQuiltGameVersions = () => invoke<string[]>("get_quilt_game_versions");
+  cachedInvoke(`game_versions:${includeSnapshots}`, META_TTL_MS, () =>
+    invoke<GameVersion[]>("get_game_versions", { includeSnapshots })
+  );
+export const getFabricLoaderVersions = () =>
+  cachedInvoke("fabric_loader_versions", META_TTL_MS, () =>
+    invoke<FabricVersion[]>("get_fabric_loader_versions")
+  );
+export const getFabricGameVersions = () =>
+  cachedInvoke("fabric_game_versions", META_TTL_MS, () =>
+    invoke<string[]>("get_fabric_game_versions")
+  );
+export const getQuiltLoaderVersions = () =>
+  cachedInvoke("quilt_loader_versions", META_TTL_MS, () =>
+    invoke<FabricVersion[]>("get_quilt_loader_versions")
+  );
+export const getNeoforgeVersions = (gameVersion: string) =>
+  cachedInvoke(`neoforge_versions:${gameVersion}`, META_TTL_MS, () =>
+    invoke<FabricVersion[]>("get_neoforge_versions", { gameVersion })
+  );
+export const getNeoforgeGameVersions = () =>
+  cachedInvoke("neoforge_game_versions", META_TTL_MS, () =>
+    invoke<string[]>("get_neoforge_game_versions")
+  );
+export const getForgeVersions = (gameVersion: string) =>
+  cachedInvoke(`forge_versions:${gameVersion}`, META_TTL_MS, () =>
+    invoke<FabricVersion[]>("get_forge_versions", { gameVersion })
+  );
+export const getForgeGameVersions = () =>
+  cachedInvoke("forge_game_versions", META_TTL_MS, () =>
+    invoke<string[]>("get_forge_game_versions")
+  );
+export const getQuiltGameVersions = () =>
+  cachedInvoke("quilt_game_versions", META_TTL_MS, () =>
+    invoke<string[]>("get_quilt_game_versions")
+  );
 
 export interface NewsArticle {
   title: string;
@@ -400,7 +467,8 @@ export interface NewsArticle {
   /** Short plain-text summary shown in the reader when there's no in-app HTML. */
   excerpt: string;
 }
-export const getJavaNews = () => invoke<NewsArticle[]>("get_java_news");
+export const getJavaNews = () =>
+  cachedInvoke("java_news", META_TTL_MS, () => invoke<NewsArticle[]>("get_java_news"));
 export const getArticleBody = (contentUrl: string) => invoke<string>("get_article_body", { contentUrl });
 
 // Mod commands
@@ -592,17 +660,33 @@ export const getEffectiveMemory = (instanceId: string) =>
   invoke<EffectiveMemory>("get_effective_memory", { instanceId });
 
 // Settings commands
-export const getSettings = () => invoke<LauncherSettings>("get_settings");
-export const saveSettings = (settings: LauncherSettings) => invoke<void>("save_settings", { settings });
+export const getSettings = () =>
+  cachedInvoke("settings", SETTINGS_TTL_MS, () => invoke<LauncherSettings>("get_settings"));
+export const saveSettings = (settings: LauncherSettings) =>
+  invoke<void>("save_settings", { settings }).then(() => {
+    _ipcCache.set("settings", { value: settings, expiresAt: Date.now() + SETTINGS_TTL_MS });
+  });
 export const setWindowPreset = (preset: string) => invoke<void>("set_window_preset", { preset });
 export const setThemeIcon = (theme: string) => invoke<void>("set_theme_icon", { theme });
-export const getAppDirectory = () => invoke<string>("get_app_directory");
+export const getAppDirectory = () =>
+  cachedInvoke("app_directory", Infinity, () => invoke<string>("get_app_directory"));
 export const openAppDirectory = () => invoke<void>("open_app_directory");
-export const getCacheSize = () => invoke<number>("get_cache_size");
-export const purgeCache = () => invoke<number>("purge_cache");
-export const getSharedGameDataSize = () => invoke<number>("get_shared_game_data_size");
-export const purgeSharedGameData = () => invoke<number>("purge_shared_game_data");
-export const getSystemMemory = () => invoke<number>("get_system_memory");
+export const getCacheSize = () =>
+  cachedInvoke("cache_size", DISK_STAT_TTL_MS, () => invoke<number>("get_cache_size"));
+export const purgeCache = () =>
+  invoke<number>("purge_cache").then((res) => {
+    invalidateIpcCache("cache_size");
+    return res;
+  });
+export const getSharedGameDataSize = () =>
+  cachedInvoke("shared_data_size", DISK_STAT_TTL_MS, () => invoke<number>("get_shared_game_data_size"));
+export const purgeSharedGameData = () =>
+  invoke<number>("purge_shared_game_data").then((res) => {
+    invalidateIpcCache("shared_data_size");
+    return res;
+  });
+export const getSystemMemory = () =>
+  cachedInvoke("system_memory", Infinity, () => invoke<number>("get_system_memory"));
 export const loadDownloadHistory = () => invoke<string>("load_download_history");
 export const saveDownloadHistory = (json: string) => invoke<void>("save_download_history", { json });
 
@@ -907,7 +991,9 @@ export const getIngameCape = () => invoke<IngameCapeState | null>("get_ingame_ca
 /** MC versions the Vermeil companion mod supports for a loader (drives the
  *  "supported" hint on the instance creator's version dropdown). */
 export const companionSupportedVersions = (loader: string) =>
-  invoke<string[]>("companion_supported_versions", { loader });
+  cachedInvoke(`companion_versions:${loader}`, META_TTL_MS, () =>
+    invoke<string[]>("companion_supported_versions", { loader })
+  );
 
 /**
  * Fetch a single account's current skin head (data URL) without changing

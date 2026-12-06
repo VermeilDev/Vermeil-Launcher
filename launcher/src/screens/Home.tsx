@@ -419,8 +419,13 @@ const Home: Component = () => {
   onCleanup(() => setDockPagination(null));
 
   const [settings, { refetch: refetchSettings }] = createResource(getSettings);
+  let skipInitialSettingsRefetch = true;
   createEffect(() => {
     instances();
+    if (skipInitialSettingsRefetch) {
+      skipInitialSettingsRefetch = false;
+      return;
+    }
     refetchSettings();
   });
   createEffect(() => {

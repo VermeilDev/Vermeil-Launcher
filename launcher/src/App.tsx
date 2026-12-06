@@ -8,15 +8,51 @@ import ResizeHandles from "./components/ResizeHandles";
 import Home from "./screens/Home";
 import Library from "./screens/Library";
 import CreateChoose from "./modals/CreateChoose";
-// Lazy-load secondary screens so startup only parses and compiles the Home / Library shell.
-const InstanceMods = lazy(() => import("./screens/InstanceMods"));
-const Settings = lazy(() => import("./screens/Settings"));
-const Account = lazy(() => import("./screens/Account"));
-const Downloads = lazy(() => import("./screens/Downloads"));
-const Skins = lazy(() => import("./screens/Skins"));
-const CreateCustom = lazy(() => import("./modals/CreateCustom"));
-const BrowseModpacks = lazy(() => import("./modals/BrowseModpacks"));
-const ImportInstance = lazy(() => import("./modals/ImportInstance"));
+// Lazy-load secondary screens so startup only parses and compiles the Home / Library shell,
+// then warm them quietly in idle time right after the window reveals so first clicks feel instant.
+const loadInstanceMods = () => import("./screens/InstanceMods");
+const loadSettings = () => import("./screens/Settings");
+const loadAccount = () => import("./screens/Account");
+const loadDownloads = () => import("./screens/Downloads");
+const loadSkins = () => import("./screens/Skins");
+const loadCreateCustom = () => import("./modals/CreateCustom");
+const loadBrowseModpacks = () => import("./modals/BrowseModpacks");
+const loadImportInstance = () => import("./modals/ImportInstance");
+
+const InstanceMods = lazy(loadInstanceMods);
+const Settings = lazy(loadSettings);
+const Account = lazy(loadAccount);
+const Downloads = lazy(loadDownloads);
+const Skins = lazy(loadSkins);
+const CreateCustom = lazy(loadCreateCustom);
+const BrowseModpacks = lazy(loadBrowseModpacks);
+const ImportInstance = lazy(loadImportInstance);
+
+function prefetchSecondaryScreens() {
+  const loaders = [
+    loadInstanceMods,
+    loadSettings,
+    loadSkins,
+    loadDownloads,
+    loadAccount,
+    loadCreateCustom,
+    loadImportInstance,
+    loadBrowseModpacks,
+  ];
+  const schedule = (fn: () => void, delayMs: number) => {
+    const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number })
+      .requestIdleCallback;
+    if (ric) {
+      window.setTimeout(() => ric(fn, { timeout: 1500 }), delayMs);
+    } else {
+      window.setTimeout(fn, delayMs);
+    }
+  };
+  // Stagger chunk loads across idle frames so they never compete with splash/first paint
+  loaders.forEach((load, idx) => {
+    schedule(() => { load().catch(() => {}); }, 350 + idx * 120);
+  });
+}
 import NoAccountModal from "./components/NoAccountModal";
 import Toasts, { showToast, updateToast, dismissToast, isToastActive } from "./components/Toasts";
 import { initInstallProgress } from "./services/installProgress";
@@ -30,7 +66,7 @@ import OnboardingWizard, { openOnboarding } from "./modals/OnboardingWizard";
 import PinInstancesModal, { pinInstancesModalOpen, closePinInstancesModal } from "./modals/PinInstancesModal";
 import InstancePickerModal, { instancePickerModalOpen, closeInstancePickerModal } from "./modals/InstancePickerModal";
 import ServerRoutingModal, { serverRoutingModalOpen, closeServerRoutingModal } from "./modals/ServerRoutingModal";
-import { listInstances, getActiveAccount, getSettings, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
+import { listInstances, getActiveAccount, getSettings, invalidateIpcCache, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
 import { listen } from "@tauri-apps/api/event";
 import { checkForUpdates } from "./services/updater";
 import { loadFavorites } from "./services/favorites";
@@ -688,6 +724,7 @@ getSettings().then((s) => {
 }).catch(() => {});
 
 listen("cloud-settings-synced", async () => {
+  invalidateIpcCache("settings");
   await refreshPinnedInstanceIds();
   loadFavorites().catch(() => {});
   try {
@@ -1007,6 +1044,8 @@ const App: Component = () => {
     await showWindow();
     // The window is now on screen — start the splash dismissal countdown.
     setAppShown(true);
+    // Warm lazy screen chunks during idle frames so first navigation is instant.
+    prefetchSecondaryScreens();
 
     // Global keyboard shortcuts.
     //
@@ -1139,12 +1178,12 @@ const App: Component = () => {
   return (
     <div class="app">
       <ResizeHandles />
-      <div class="main">
+      <div class={`main screen-${activeScreen()}`}>
         <Show when={offline()}>
           <div class="offline-banner">No internet connection</div>
         </Show>
         <Titlebar title={screenTitles[activeScreen()]} />
-        <div class={`content ${isDockHidden() ? "dock-hidden" : ""}`}>
+        <div class={`content screen-${activeScreen()} ${isDockHidden() ? "dock-hidden" : ""}`}>
           <Show when={activeScreen() === "home"}><Home /></Show>
           <Show when={activeScreen() === "library"}><Library /></Show>
           <Show when={activeScreen() === "mods"}><InstanceMods /></Show>

@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Component, createSignal, createResource, Show, For, onMount, onCleanup, createEffect } from "solid-js";
-import { getSettings, saveSettings, setWindowPreset, getCacheSize, purgeCache, getSharedGameDataSize, purgeSharedGameData, getAppDirectory, openAppDirectory, LauncherSettings, detectJavaInstallations, validateJavaPath, setJavaPath, installRecommendedJava, deleteJavaInstall, pruneInvalidJavaPaths, getSystemMemory, JavaInstall, testCurseforgeKey, testModrinthToken, ApiKeyTestResult } from "../ipc/commands";
+import { getSettings, saveSettings, invalidateIpcCache, setWindowPreset, getCacheSize, purgeCache, getSharedGameDataSize, purgeSharedGameData, getAppDirectory, openAppDirectory, LauncherSettings, detectJavaInstallations, validateJavaPath, setJavaPath, installRecommendedJava, deleteJavaInstall, pruneInvalidJavaPaths, getSystemMemory, JavaInstall, testCurseforgeKey, testModrinthToken, ApiKeyTestResult } from "../ipc/commands";
 import { setActiveScreen, setActiveInstanceId, setInitialInstanceTab, instances, refetchInstances, showToast, setDownloadToastsEnabled, setAutoHideDockSetting, setPaginationPosition, applyTheme, applyRuntimeSettings, trackDownload, completeDownload, failDownload, downloads, cloudConnected, isDockHidden } from "../App";
 import { loadFavorites } from "../services/favorites";
 import { THEMES } from "../lib/theme";
@@ -461,32 +461,32 @@ const Settings: Component = () => {
     }
   };
 
-  onMount(async () => {
-    try { setCacheSize(await getCacheSize()); } catch {}
-    try { setSharedDataSize(await getSharedGameDataSize()); } catch {}
-    // Self-heal stale Java overrides. The user may have deleted a JRE
-    // manually (or uninstalled an external one) since the last launch — we
-    // clear those entries before showing them so the input never displays
-    // a path pointing at nothing. Each cleared major gets its own toast so
-    // the cause-effect is visible to the user.
-    try {
-      const cleared = await pruneInvalidJavaPaths();
-      if (cleared.length > 0) {
-        await refetch();
-        for (const m of cleared) {
-          showToast({
-            title: `Java ${m} path cleared`,
-            message: "The previous file no longer exists on disk.",
-            type: "info",
-          });
+  onMount(() => {
+    // Run independent disk & Java checks concurrently so opening Settings never
+    // blocks sequentially behind recursive cache/asset walks.
+    getCacheSize().then(setCacheSize).catch(() => {});
+    getSharedGameDataSize().then(setSharedDataSize).catch(() => {});
+    pruneInvalidJavaPaths()
+      .then(async (cleared) => {
+        if (cleared.length > 0) {
+          invalidateIpcCache("settings");
+          await refetch();
+          for (const m of cleared) {
+            showToast({
+              title: `Java ${m} path cleared`,
+              message: "The previous file no longer exists on disk.",
+              type: "info",
+            });
+          }
         }
-      }
-    } catch (e) {
-      console.error("Java path prune failed:", e);
+      })
+      .catch((e) => {
+        console.error("Java path prune failed:", e);
+      });
+    // Reuse module-level detections on revisit; manual Scan refreshes on demand.
+    if (javaDetections().length === 0) {
+      detectJavaInstallations().then(setJavaDetections).catch(() => {});
     }
-    // Fire-and-forget initial detection so the Java section has paths to show
-    // when the user first opens the Resources tab.
-    detectJavaInstallations().then(setJavaDetections).catch(() => {});
   });
 
   const formatCacheSize = () => (cacheSize() / (1024 * 1024)).toFixed(1);

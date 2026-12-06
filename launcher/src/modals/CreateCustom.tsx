@@ -160,17 +160,17 @@ const CreateCustom: Component = () => {
     });
   });
 
-  // Remote version manifests
+  // Remote version manifests (fetched lazily per active loader and cached in commands.ts)
   const [versions] = createResource(async () => {
     const settings = await getSettings();
     return getGameVersions(settings.show_snapshots);
   });
-  const [fabricVersions] = createResource(getFabricLoaderVersions);
-  const [fabricGameVersions] = createResource(getFabricGameVersions);
-  const [quiltVersions] = createResource(getQuiltLoaderVersions);
-  const [quiltGameVersions] = createResource(getQuiltGameVersions);
-  const [neoforgeGameVersions] = createResource(getNeoforgeGameVersions);
-  const [forgeGameVersions] = createResource(getForgeGameVersions);
+  const [fabricVersions] = createResource(() => loader() === "fabric", getFabricLoaderVersions);
+  const [fabricGameVersions] = createResource(() => loader() === "fabric", getFabricGameVersions);
+  const [quiltVersions] = createResource(() => loader() === "quilt", getQuiltLoaderVersions);
+  const [quiltGameVersions] = createResource(() => loader() === "quilt", getQuiltGameVersions);
+  const [neoforgeGameVersions] = createResource(() => loader() === "neoforge", getNeoforgeGameVersions);
+  const [forgeGameVersions] = createResource(() => loader() === "forge", getForgeGameVersions);
   const [companionVersions] = createResource(
     () => loader(),
     (l) => (l === "vanilla" ? Promise.resolve([]) : companionSupportedVersions(l))
@@ -218,12 +218,12 @@ const CreateCustom: Component = () => {
   };
 
   const [neoforgeVersions] = createResource(
-    () => selectedGameVersion(),
-    (gv) => (gv ? getNeoforgeVersions(gv) : Promise.resolve([]))
+    () => (loader() === "neoforge" ? selectedGameVersion() || false : false),
+    (gv) => getNeoforgeVersions(gv)
   );
   const [forgeVersions] = createResource(
-    () => selectedGameVersion(),
-    (gv) => (gv ? getForgeVersions(gv) : Promise.resolve([]))
+    () => (loader() === "forge" ? selectedGameVersion() || false : false),
+    (gv) => getForgeVersions(gv)
   );
 
   const isLoaderLoading = () => {
