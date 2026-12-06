@@ -17,3 +17,17 @@
 ### Documentation
 
 - Updated [UI.md](docs/UI.md), [DEVELOPMENT.md](docs/DEVELOPMENT.md), and [README.md](README.md) with the revised design tokens, layout patterns, and theme roster
+
+### Preview
+
+| Home | Library |
+| :---: | :---: |
+| ![Home](https://raw.githubusercontent.com/VermeilDev/VermeilDev/main/assets/history/09-vermeil-v0.1.0-alpha.17-home.jpg) | ![Library](https://raw.githubusercontent.com/VermeilDev/VermeilDev/main/assets/history/09-vermeil-v0.1.0-alpha.17-library.jpg) |
+
+| Create Instance | Skins & Capes |
+| :---: | :---: |
+| ![Create Instance](https://raw.githubusercontent.com/VermeilDev/VermeilDev/main/assets/history/09-vermeil-v0.1.0-alpha.17-create.png) | ![Skins & Capes](https://raw.githubusercontent.com/VermeilDev/VermeilDev/main/assets/history/09-vermeil-v0.1.0-alpha.17-skins.png) |
+
+<p align="center">
+  <img src="https://raw.githubusercontent.com/VermeilDev/VermeilDev/main/assets/history/09-vermeil-v0.1.0-alpha.17-settings.jpg" alt="Settings" width="760" />
+</p>
