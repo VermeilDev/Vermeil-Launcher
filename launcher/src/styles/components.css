@@ -4219,11 +4219,10 @@
   flex-direction: column;
   gap: var(--space-3);
   padding: var(--space-3) var(--space-4);
-  background: var(--surface-panel);
-  border: 1px solid var(--border-strong);
-  border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  margin-bottom: var(--space-1);
+  margin-bottom: 0;
 }
 
 .mem-telemetry-header {
@@ -5530,12 +5529,329 @@ select.field-input[size] { appearance: none; }
 .inst-studio-canvas--logs .inst-logs-tab {
   margin-top: 0 !important;
 }
-.inst-studio-canvas--settings .cards-container {
-  padding-top: 0 !important;
-  max-width: 1080px;
+.inst-studio-canvas--settings {
+  padding: 16px 24px 44px;
 }
-.inst-studio-canvas--files > div {
-  padding-top: 0 !important;
+.inst-studio-canvas--files {
+  padding: 14px 24px 36px;
+}
+
+/* ── Instance Settings — 12-Column Obsidian Studio Bento Grid ── */
+.inst-settings-bento {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 14px;
+  width: 100%;
+  max-width: 1640px;
+  margin: 0 auto;
+}
+.inst-settings-bento > .card-gamemode-section {
+  margin-bottom: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  border-radius: var(--radius-md);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+}
+.inst-settings-bento > .card-gamemode-section > .card-section-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.inst-settings-bento .setting-card-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+}
+.inst-settings-bento .java-args-panel {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+.inst-settings-bento .code-editor {
+  flex: 1;
+  min-height: 180px;
+}
+.card-section-body .setting-row.setting-row--danger {
+  background: rgba(224, 86, 86, 0.05);
+  border-color: rgba(224, 86, 86, 0.22);
+}
+.card-section-body .setting-row.setting-row--danger:hover {
+  background: rgba(224, 86, 86, 0.085);
+  border-color: rgba(224, 86, 86, 0.36);
+}
+@media (max-width: 1080px) {
+  .inst-settings-bento > .bento-col-5,
+  .inst-settings-bento > .bento-col-6,
+  .inst-settings-bento > .bento-col-7 {
+    grid-column: span 12;
+  }
+}
+
+/* ── Instance Files — Obsidian Studio File Explorer Ledger ── */
+.inst-files-view {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  max-width: 1640px;
+  margin: 0 auto;
+  flex: 1;
+  min-height: 0;
+}
+.inst-files-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+.inst-files-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.inst-files-breadcrumbs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px 6px;
+  min-height: 32px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+  max-width: 100%;
+}
+.inst-crumb {
+  appearance: none;
+  border: none;
+  background: transparent;
+  padding: 3px 7px;
+  border-radius: 5px;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.inst-crumb:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text);
+}
+.inst-crumb.active {
+  background: var(--surface-raised);
+  color: var(--text-bright);
+}
+.inst-crumb-sep {
+  display: inline-flex;
+  align-items: center;
+  color: var(--text-faint);
+}
+.inst-crumb-sep svg {
+  width: 12px;
+  height: 12px;
+}
+.inst-files-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+.inst-files-summary {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+  margin-right: 4px;
+}
+.inst-files-search {
+  position: relative;
+  width: 210px;
+}
+.inst-files-actions .btn--sm {
+  height: 32px;
+  padding: 0 11px;
+}
+.inst-files-actions .btn--sm.btn--icon {
+  width: 32px;
+  padding: 0;
+}
+
+.inst-files-ledger {
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-panel);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  flex: 1;
+  min-height: 0;
+}
+.inst-files-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 104px 140px;
+  align-items: center;
+  gap: 12px;
+  padding: 9px 16px;
+  background: var(--surface-sunken);
+  border-bottom: 1px solid var(--border);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+  user-select: none;
+  flex-shrink: 0;
+}
+.inst-files-body {
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  flex: 1;
+  min-height: 0;
+}
+.inst-file-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 96px 104px 140px;
+  align-items: center;
+  gap: 12px;
+  padding: 0 16px;
+  height: 42px;
+  flex-shrink: 0;
+  border-bottom: 1px solid var(--border);
+  transition: background 0.1s ease;
+}
+.inst-file-row:last-child {
+  border-bottom: none;
+}
+.inst-file-row--dir {
+  cursor: pointer;
+}
+.inst-file-row:hover {
+  background: var(--surface-raised);
+}
+.inst-file-name-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+.inst-file-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.inst-file-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.inst-file-ico--dir {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+  color: var(--accent);
+}
+.inst-file-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.inst-file-row--dir .inst-file-name {
+  color: var(--text-bright);
+}
+.inst-file-type-cell {
+  display: flex;
+  align-items: center;
+}
+.inst-file-pill {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 650;
+  padding: 2px 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid var(--border);
+  color: var(--text-muted);
+}
+.inst-file-pill--dir {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 22%, transparent);
+  color: var(--accent);
+}
+.inst-files-col-right {
+  text-align: right;
+  justify-content: flex-end;
+}
+.inst-file-size-cell {
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+.inst-file-date-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+.inst-file-chevron {
+  display: inline-flex;
+  color: var(--text-faint);
+  opacity: 0.6;
+  transition: transform 0.12s ease, color 0.12s ease;
+}
+.inst-file-chevron svg {
+  width: 13px;
+  height: 13px;
+}
+.inst-file-row--dir:hover .inst-file-chevron {
+  opacity: 1;
+  color: var(--text);
+  transform: translateX(2px);
+}
+.inst-files-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 56px 20px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+.inst-files-empty svg {
+  width: 24px;
+  height: 24px;
+  opacity: 0.6;
+}
+@media (max-width: 760px) {
+  .inst-files-head,
+  .inst-file-row {
+    grid-template-columns: minmax(0, 1fr) 82px 84px;
+  }
+  .inst-files-head > :nth-child(4),
+  .inst-file-date-cell {
+    display: none;
+  }
 }
 
 /* Narrow Window Responsive Collapse (Rail -> Compact Horizontal Strip) */
@@ -6527,24 +6843,42 @@ select.field-input[size] { appearance: none; }
   flex: 1;
   min-height: 0;
 }
+.inst-content-deck .browse-wrapper,
+.inst-content-deck .browse-results,
+.inst-content-deck .inst-browse-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
 
 /* ── Responsive Obsidian Studio Content Grid (3x4 Desktop, 4x3 Widescreen) ── */
 .inst-card-grid {
   display: grid !important;
   grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-rows: repeat(4, minmax(136px, 1fr));
   gap: 10px !important;
   width: 100%;
+  flex: 1;
+  min-height: 0;
+  max-height: 780px;
   padding-top: 2px !important;
 }
 @media (min-width: 1480px) {
   .inst-card-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
-    gap: 12px !important;
+    grid-template-rows: repeat(3, minmax(176px, 1fr));
+    gap: 14px !important;
+    max-height: 820px;
   }
 }
 @media (max-width: 1020px) {
   .inst-card-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    grid-template-rows: none;
+    grid-auto-rows: 148px;
+    max-height: none;
+    flex: 0 0 auto;
   }
 }
 @media (max-width: 580px) {
@@ -6553,7 +6887,7 @@ select.field-input[size] { appearance: none; }
   }
 }
 
-/* ── Obsidian Studio Content Cards (Hairline-Free, Restrained, Zero Scroll Overflow) ── */
+/* ── Obsidian Studio Content Cards (Hairline-Free, Fluid Row Height, Zero Scroll Void) ── */
 .inst-card-grid:not(.compact) .card--mod {
   position: relative;
   display: flex;
@@ -6562,11 +6896,11 @@ select.field-input[size] { appearance: none; }
   background: var(--surface-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 12px 13px;
-  height: 136px;
-  min-height: 136px;
-  max-height: 136px;
-  gap: 6px;
+  padding: 12px 14px;
+  height: 100%;
+  min-height: 0;
+  max-height: none;
+  gap: 8px;
   box-sizing: border-box;
   cursor: pointer;
   overflow: hidden;
@@ -6849,55 +7183,68 @@ select.field-input[size] { appearance: none; }
   color: var(--text-faint);
 }
 
-/* Height-aware Scaling — keeps 12 cards fitting flush with zero vertical scrollbar */
-@media (min-width: 1200px) and (min-height: 840px) {
+/* Height-aware Typography & Spacing Scaling for Spacious Maximized Viewports */
+@media (min-width: 1200px) and (min-height: 820px) {
   .inst-card-grid:not(.compact) .card--mod {
-    height: 152px;
-    min-height: 152px;
-    max-height: 152px;
-    padding: 13px 15px;
+    padding: 14px 16px;
+    gap: 9px;
   }
   .inst-card-grid:not(.compact) .mod-card-icon {
-    width: 38px;
-    height: 38px;
+    width: 42px;
+    height: 42px;
+    border-radius: 9px;
   }
   .inst-card-grid:not(.compact) .mod-card-name {
-    font-size: 13.5px;
+    font-size: 14px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-author {
+    font-size: 11.5px;
   }
   .inst-card-grid:not(.compact) .mod-card-desc {
     font-size: 12px;
-    height: 35px;
+    height: auto;
+    line-height: 1.48;
   }
 }
 
-/* Widescreen 4x3 layout (>= 1480px) */
+/* Maximized Widescreen (4x3 layout >= 1480px) — Lush, balanced cards filling canvas */
 @media (min-width: 1480px) and (min-height: 820px) {
   .inst-card-grid:not(.compact) .card--mod {
-    height: 168px;
-    min-height: 168px;
-    max-height: 168px;
-    padding: 14px 16px;
+    padding: 16px 18px;
+    gap: 11px;
   }
   .inst-card-grid:not(.compact) .mod-card-icon {
-    width: 40px;
-    height: 40px;
+    width: 46px;
+    height: 46px;
+    border-radius: 10px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-icon svg {
+    width: 22px;
+    height: 22px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-icon--companion img {
+    width: 24px;
+    height: 24px;
+  }
+  .inst-card-grid:not(.compact) .mod-card-name {
+    font-size: 14.5px;
   }
   .inst-card-grid:not(.compact) .mod-card-desc {
-    height: 36px;
-  }
-}
-
-@media (min-width: 1520px) and (min-height: 980px) {
-  .inst-card-grid:not(.compact) .card--mod {
-    height: 188px;
-    min-height: 188px;
-    max-height: 188px;
-    padding: 15px 17px;
-  }
-  .inst-card-grid:not(.compact) .mod-card-desc {
-    height: 52px;
+    font-size: 12.5px;
+    line-height: 1.5;
     -webkit-line-clamp: 3;
     line-clamp: 3;
+    height: auto;
+  }
+  .inst-card-grid:not(.compact) .mod-card-actions .btn--sm {
+    height: 28px;
+    padding: 0 11px;
+    font-size: 11.5px;
+  }
+  .inst-card-grid:not(.compact) .inst-status-pill {
+    height: 26px;
+    padding: 0 9px;
+    font-size: 11px;
   }
 }
 
@@ -6906,6 +7253,9 @@ select.field-input[size] { appearance: none; }
 .inst-card-grid.compact {
   display: grid !important;
   grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  grid-template-rows: none !important;
+  max-height: none !important;
+  flex: 0 0 auto !important;
   gap: 8px !important;
   width: 100%;
   padding-top: 2px !important;

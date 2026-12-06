@@ -14,7 +14,7 @@ import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoader
 import { openPinInstancesModal } from "../modals/PinInstancesModal";
 import { formatDownloads, formatSize, formatDate } from "../lib/format";
 import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, cloneInstance, getSettings, saveSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
-import { IconArrowLeft, IconBolt, IconClock, IconMonitor, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconRefresh, IconReload, IconGrid, IconList, IconShuffle } from "../components/Icons";
+import { IconArrowLeft, IconBolt, IconClock, IconMonitor, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconGrid, IconList, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
 import TactileSwitch from "../components/TactileSwitch";
 import { enqueueInstallTask, isTaskQueuedOrActive, isTaskActive, isTaskQueued } from "../services/modpackQueue";
@@ -837,6 +837,43 @@ const InstanceMods: Component = () => {
   // Files tab state
   const [files, setFiles] = createSignal<FileEntry[]>([]);
   const [filePath, setFilePath] = createSignal<string | undefined>(undefined);
+  const [fileSearch, setFileSearch] = createSignal("");
+
+  const fileBreadcrumbs = createMemo(() => {
+    const raw = filePath();
+    if (!raw) return [];
+    const parts = raw.split("/").filter(Boolean);
+    return parts.map((label, idx) => ({
+      label,
+      path: parts.slice(0, idx + 1).join("/"),
+    }));
+  });
+
+  const sortedFilteredFiles = createMemo(() => {
+    const q = fileSearch().trim().toLowerCase();
+    const list = files().filter((f) => !q || f.name.toLowerCase().includes(q));
+    return [...list].sort((a, b) => {
+      if (a.is_dir !== b.is_dir) return a.is_dir ? -1 : 1;
+      return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+    });
+  });
+
+  const fileCounts = createMemo(() => {
+    const all = files();
+    let folders = 0;
+    let regular = 0;
+    for (const f of all) {
+      if (f.is_dir) folders++;
+      else regular++;
+    }
+    return { folders, files: regular };
+  });
+
+  const fileExtLabel = (name: string) => {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0 || dot === name.length - 1) return "FILE";
+    return name.slice(dot + 1).toUpperCase().slice(0, 6);
+  };
 
   // Worlds tab state
   const [worlds, setWorlds] = createSignal<WorldEntry[]>([]);
@@ -1263,8 +1300,9 @@ const InstanceMods: Component = () => {
     } catch (e) { console.error(e); }
   };
 
-  const navigateToFolder = (path: string) => {
+  const navigateToFolder = (path?: string) => {
     setFilePath(path);
+    setFileSearch("");
     loadFiles();
   };
 
@@ -1274,6 +1312,7 @@ const InstanceMods: Component = () => {
     const parts = current.split("/");
     parts.pop();
     setFilePath(parts.length > 0 ? parts.join("/") : undefined);
+    setFileSearch("");
     loadFiles();
   };
 
@@ -2331,469 +2370,479 @@ const InstanceMods: Component = () => {
 
       {/* ═══ INSTANCE SETTINGS TAB ═══ */}
       <Show when={mainTab() === "settings"}>
-        <div class="cards-container" style="padding-top:var(--space-4);padding-bottom:var(--space-6)">
-          {/* Section 1: Identity & Display */}
-          <div class="card-gamemode-section">
+        <div class="inst-settings-bento">
+          {/* Card 1: Identity & Profile (Left 6 cols) */}
+          <div class="card-gamemode-section bento-col-6">
             <div class="card-section-header">
-              <span class="card-section-tag tag-settings-profiles">PROFILE</span>
-              <span class="card-section-label">Identity & Display</span>
-              <span class="card-section-desc">Instance name, custom icon, and identity</span>
+              <div class="bento-card-title">
+                <IconPackage />
+                <span>Identity & Profile</span>
+              </div>
+              <span class="bento-badge">PROFILE</span>
             </div>
             <div class="card-section-body">
-              {/* Row 1: Instance Name */}
-              <div class="setting-row full">
-                <div class="setting-info">
-                  <span class="setting-name">Instance name</span>
-                  <span class="setting-desc">The display name of this instance shown in your Library and quick-launch menus</span>
-                </div>
-                <div class="setting-control" style="display:flex;gap:8px;align-items:center">
-                  <input
-                    type="text"
-                    class="field-control field-control--text"
-                    style="width:240px;font-weight:600"
-                    value={nameDraft()}
-                    onInput={(e) => setNameDraft(e.currentTarget.value)}
-                    onKeyDown={(e) => {
-                      if (e.key === "Enter") {
-                        handleSaveName();
-                        e.currentTarget.blur();
-                      }
-                      if (e.key === "Escape") {
-                        setNameDraft(instance()?.name ?? "");
-                        e.currentTarget.blur();
-                      }
-                    }}
-                    placeholder="Instance name"
-                  />
-                  <button
-                    class="btn btn--primary btn--sm"
-                    disabled={renaming() || !nameDraft().trim() || nameDraft().trim() === instance()?.name}
-                    onClick={handleSaveName}
-                  >
-                    {renaming() ? "Saving..." : "Save"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Row 2: Instance Icon */}
-              <div class="setting-row full">
-                <div style="display:flex;gap:14px;align-items:center;flex:1;min-width:0">
-                  <div class="instance-icon-preview">
-                    <Show
-                      when={resolveAssetUrl(instance()?.icon)}
-                      fallback={<span class="instance-icon-placeholder">{(instance()?.name ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>}
-                    >
-                      <img
-                        src={resolveAssetUrl(instance()?.icon)!}
-                        alt=""
-                        draggable={false}
-                        onError={(e) => {
-                          e.currentTarget.style.display = "none";
-                        }}
-                      />
-                    </Show>
-                  </div>
+              <div class="setting-card-stack">
+                {/* Row 1: Instance Name */}
+                <div class="setting-row">
                   <div class="setting-info">
-                    <span class="setting-name">Instance icon</span>
-                    <span class="setting-desc">Custom PNG, JPG, or WebP graphic. Shown on Library cards, dock pins, and detail headers.</span>
+                    <span class="setting-name">Instance name</span>
+                    <span class="setting-desc">Display name shown in Library and quick-launch menus</span>
+                  </div>
+                  <div class="setting-control" style="display:flex;gap:8px;align-items:center">
+                    <input
+                      type="text"
+                      class="field-control field-control--text"
+                      style="width:190px;font-weight:600"
+                      value={nameDraft()}
+                      onInput={(e) => setNameDraft(e.currentTarget.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") {
+                          handleSaveName();
+                          e.currentTarget.blur();
+                        }
+                        if (e.key === "Escape") {
+                          setNameDraft(instance()?.name ?? "");
+                          e.currentTarget.blur();
+                        }
+                      }}
+                      placeholder="Instance name"
+                    />
+                    <button
+                      class="btn btn--primary"
+                      style="height:var(--control-height-md);align-self:stretch"
+                      disabled={renaming() || !nameDraft().trim() || nameDraft().trim() === instance()?.name}
+                      onClick={handleSaveName}
+                    >
+                      {renaming() ? "Saving..." : "Save"}
+                    </button>
                   </div>
                 </div>
-                <div class="setting-control" style="display:flex;gap:8px;align-items:center">
-                  <button
-                    class="btn btn--sm"
-                    onClick={async () => {
-                      const inst = instance();
-                      if (!inst) return;
-                      const picked = await openDialog({
-                        multiple: false,
-                        directory: false,
-                        filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
-                      });
-                      if (!picked || typeof picked !== "string") return;
-                      try {
-                        await setInstanceIcon(inst.id, picked);
-                        await refetchInstances();
-                        showToast({ title: "Icon updated", message: "", type: "success", autoCloseMs: 2000 });
-                      } catch (e) {
-                        showToast({ title: "Couldn't set icon", message: String(e), type: "error" });
-                      }
-                    }}
-                  >
-                    Change icon
-                  </button>
-                  <Show when={instance() && instance()!.icon !== "cube"}>
+
+                {/* Row 2: Instance Icon */}
+                <div class="setting-row">
+                  <div style="display:flex;gap:12px;align-items:center;flex:1;min-width:0">
+                    <div class="instance-icon-preview">
+                      <Show
+                        when={resolveAssetUrl(instance()?.icon)}
+                        fallback={<span class="instance-icon-placeholder">{(instance()?.name ?? "?").trim().charAt(0).toUpperCase() || "?"}</span>}
+                      >
+                        <img
+                          src={resolveAssetUrl(instance()?.icon)!}
+                          alt=""
+                          draggable={false}
+                          onError={(e) => {
+                            e.currentTarget.style.display = "none";
+                          }}
+                        />
+                      </Show>
+                    </div>
+                    <div class="setting-info">
+                      <span class="setting-name">Instance icon</span>
+                      <span class="setting-desc">Custom PNG, JPG, or WebP graphic for cards and rail</span>
+                    </div>
+                  </div>
+                  <div class="setting-control" style="display:flex;gap:8px;align-items:center">
                     <button
-                      class="btn btn--ghost btn--sm"
+                      class="btn btn--sm"
                       onClick={async () => {
                         const inst = instance();
                         if (!inst) return;
+                        const picked = await openDialog({
+                          multiple: false,
+                          directory: false,
+                          filters: [{ name: "Image", extensions: ["png", "jpg", "jpeg", "webp", "gif"] }],
+                        });
+                        if (!picked || typeof picked !== "string") return;
                         try {
-                          await clearInstanceIcon(inst.id);
+                          await setInstanceIcon(inst.id, picked);
                           await refetchInstances();
-                          showToast({ title: "Icon reset", message: "", type: "info", autoCloseMs: 2000 });
+                          showToast({ title: "Icon updated", message: "", type: "success", autoCloseMs: 2000 });
                         } catch (e) {
-                          showToast({ title: "Couldn't reset icon", message: String(e), type: "error" });
+                          showToast({ title: "Couldn't set icon", message: String(e), type: "error" });
                         }
                       }}
                     >
-                      Reset
+                      Change icon
                     </button>
-                  </Show>
-                </div>
-              </div>
-
-              {/* Row 3: Mod Loader */}
-              <div class="setting-row full">
-                <div class="setting-info">
-                  <div style="display:flex;align-items:center;gap:8px">
-                    <span class="setting-name">Mod loader</span>
-                    <span class={`badge badge--loader ${loaderBadgeClass(instance()?.loader?.type || "")}`}>
-                      {loaderLabel(instance()?.loader?.type || "")} {instance()?.loader?.version || ""}
-                    </span>
-                  </div>
-                  <span class="setting-desc">
-                    Runtime modding environment (Vanilla, Fabric, NeoForge, Forge, Quilt). You can switch loaders or update the loader version.
-                  </span>
-                </div>
-                <div class="setting-control">
-                  <button
-                    class="btn btn--sm"
-                    disabled={gameRunning()}
-                    onClick={() => {
-                      const inst = instance();
-                      if (inst) openChangeLoaderModal(inst.id);
-                    }}
-                    data-tip={gameRunning() ? "Game is running" : undefined}
-                  >
-                    <IconShuffle /> Change loader
-                  </button>
-                </div>
-              </div>
-
-              {/* Row 4: Installation Details & Folder */}
-              <div class="setting-row full">
-                <div class="setting-info">
-                  <span class="setting-name">Installation files</span>
-                  <span class="setting-desc">
-                    {loaderLabel(instance()?.loader?.type || "")} {instance()?.loader?.version || ""} · Minecraft {instance()?.game_version} · {instance()?.mod_count || 0} {(instance()?.mod_count || 0) === 1 ? "mod" : "mods"} installed
-                  </span>
-                </div>
-                <div class="setting-control">
-                  <button
-                    class="btn btn--sm"
-                    onClick={() => {
-                      const inst = instance();
-                      if (inst) openInstanceFolder(inst.id);
-                    }}
-                  >
-                    <IconFolderOpen /> Open folder
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 2: Memory Allocation */}
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <span class="card-section-tag tag-settings-performance">MEMORY</span>
-              <span class="card-section-label">Memory Allocation</span>
-              <span class="card-section-desc">Manage heap RAM for this Minecraft instance</span>
-            </div>
-            <div class="card-section-body">
-              {/* Automatic toggle row */}
-              <div class="setting-row full">
-                <div class="setting-info">
-                  <span class="setting-name">Automatic memory allocation</span>
-                  <span class="setting-desc">Dynamically calculate RAM based on installed mods, loader overhead, and system memory</span>
-                </div>
-                <div class="setting-control">
-                  <TactileSwitch
-                    checked={isAdaptive()}
-                    onChange={toggleAdaptive}
-                    aria-label="Automatic memory allocation"
-                  />
-                </div>
-              </div>
-
-              {/* Dynamic Allocated Display OR Manual Slider */}
-              <Show
-                when={isAdaptive()}
-                fallback={
-                  <div class="setting-row full" style="flex-direction:column;align-items:stretch;gap:10px">
-                    {/* Manual slider */}
-                    <div class="setting-info" style="margin-bottom:6px">
-                      <span class="setting-name">Custom memory limit</span>
-                      <span class="setting-desc">Explicit maximum heap RAM passed via -Xmx</span>
-                    </div>
-                    <div>
-                      <input
-                        type="range"
-                        class="slider"
-                        min={512}
-                        max={manualMax()}
-                        step={256}
-                        value={memoryValue()}
-                        style={`--slider-pct: ${((memoryValue() - 512) / (manualMax() - 512)) * 100}%`}
-                        onInput={(e) => {
-                          const inst = instance();
-                          if (!inst) return;
-                          const snapped = Math.max(512, Math.round(parseInt(e.currentTarget.value) / 256) * 256);
-                          e.currentTarget.style.setProperty("--slider-pct", `${((snapped - 512) / (manualMax() - 512)) * 100}%`);
-                          setMemoryDraft(snapped);
-                          commitMemory(inst.id, snapped);
-                        }}
-                      />
-                      <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px">
-                        <span>512 MB</span>
-                        <span style="color:var(--accent);font-weight:700;font-size:13px">{(memoryValue() / 1024).toFixed(1).replace('.0', '')} GB</span>
-                        <span>{Math.round(manualMax() / 1024)} GB</span>
-                      </div>
-                      <div style={`font-size:11px;font-weight:600;margin-top:6px;color:${memoryHint(memoryValue()).color}`}>
-                        {memoryHint(memoryValue()).text}
-                      </div>
-                    </div>
-                  </div>
-                }
-              >
-                <div class="setting-row full mem-telemetry-plate" style="flex-direction:column;align-items:stretch;gap:12px">
-                  <Show when={effectiveMemory()} fallback={<div class="setting-info"><span class="setting-name">Calculating footprint...</span></div>}>
-                    {(em) => (
-                      <>
-                        <div class="mem-telemetry-header">
-                          <div class="mem-telemetry-info">
-                            <span class="mem-telemetry-title">Adaptive Memory Footprint</span>
-                            <span class="mem-telemetry-desc">Dynamic allocation calculated from installed mods, active loader, and system headroom</span>
-                          </div>
-                          <div class="mem-hero-stat">
-                            <div class="mem-hero-val">
-                              {formatMemGb(em().value_mb)}
-                            </div>
-                            <Show when={em().capped}>
-                              <span class="mem-status-badge mem-status-badge--capped">
-                                <IconAlertTriangle /> CAPPED
-                              </span>
-                              <span class="mem-hero-sub">
-                                Capped at limit · Pack suggests {formatMemGb(em().target_mb)}
-                              </span>
-                            </Show>
-                            <Show when={!em().capped && em().value_mb > em().target_mb}>
-                              <span class="mem-status-badge mem-status-badge--floor">
-                                <IconBolt /> MIN FLOOR
-                              </span>
-                              <span class="mem-hero-sub">
-                                Raised to {formatMemGb(em().min_mb)} floor
-                              </span>
-                            </Show>
-                            <Show when={!em().capped && em().value_mb <= em().target_mb}>
-                              <span class="mem-status-badge mem-status-badge--optimal">
-                                <IconCheck /> OPTIMAL
-                              </span>
-                              <span class="mem-hero-sub">
-                                Tiered allocation calibrated for current mod stack
-                              </span>
-                            </Show>
-                          </div>
-                        </div>
-
-                        {/* Multi-segment memory budget composition bar */}
-                        <div class="mem-budget-bar">
-                          <For each={em().breakdown}>
-                            {(row) => {
-                              const cat = getBreakdownCategory(row.label);
-                              const pct = Math.max(3, (row.value_mb / Math.max(1, em().target_mb)) * 100);
-                              return (
-                                <div
-                                  class={`mem-budget-seg mem-budget-seg--${cat.cls}`}
-                                  style={{ width: `${pct}%` }}
-                                  data-tip={`${row.label} · ${formatBreakdownGb(row.value_mb)}`}
-                                />
-                              );
-                            }}
-                          </For>
-                        </div>
-
-                        {/* 2-column tactical breakdown grid */}
-                        <div class="mem-breakdown-grid">
-                          <For each={em().breakdown}>
-                            {(row) => {
-                              const cat = getBreakdownCategory(row.label);
-                              return (
-                                <div class="mem-grid-cell">
-                                  <div class="mem-cell-left">
-                                    <span class={`mem-cell-badge mem-cell-badge--${cat.cls}`}>[{cat.tag}]</span>
-                                    <span class="mem-cell-label">{row.label}</span>
-                                  </div>
-                                  <span class="mem-cell-val">{formatBreakdownGb(row.value_mb)}</span>
-                                </div>
-                              );
-                            }}
-                          </For>
-                        </div>
-
-                        {/* Footer banner */}
-                        <div class="mem-footer-banner">
-                          <div style="display:flex;align-items:center">
-                            <span class="mem-footer-label">Calculated Pack Target:</span>
-                            <span class="mem-footer-hint">(rounded to 256 MB block, 10 GB formula ceiling)</span>
-                          </div>
-                          <span class="mem-footer-val">{formatMemGb(em().target_mb)}</span>
-                        </div>
-                      </>
-                    )}
-                  </Show>
-                </div>
-              </Show>
-            </div>
-          </div>
-
-          {/* Section 3: Java & JVM Arguments */}
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <span class="card-section-tag tag-settings-java">JAVA</span>
-              <span class="card-section-label">Java & JVM Arguments</span>
-              <span class="card-section-desc">Runtime flags passed to the JVM on game launch</span>
-            </div>
-            <div class="card-section-body">
-              <div class="setting-row full" style="flex-direction:column;align-items:stretch;gap:8px">
-                <div class="java-args-panel">
-                  <div class="java-args-panel-header" style="display:flex;align-items:center;gap:8px">
-                    <span>JVM flags (one per line · space = new line)</span>
-                    <span style="margin-left:auto;display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-weight:500;font-size:var(--fs-2xs);color:var(--muted)">
-                      <span>Active preset:</span>
-                      <strong style="color:var(--text);font-weight:600">{presetLabel(globalPreset())}</strong>
-                      <Show when={!isCurrentlyPreset()}>
-                        <span style="color:var(--accent);font-weight:600">· custom</span>
-                      </Show>
-                    </span>
-                  </div>
-                  <div class="code-editor">
-                    <div class="code-editor-gutter" ref={(el) => (gutterRef = el)}>
-                      <For each={lineNumbers()}>
-                        {(n) => <span>{n}</span>}
-                      </For>
-                    </div>
-                    <textarea
-                      class="code-editor-input"
-                      spellcheck={false}
-                      placeholder={"Flags from your GC preset will appear here.\nEdit freely — these are what's passed at launch."}
-                      value={extraArgsText()}
-                      onInput={(e) => setExtraArgsText(e.currentTarget.value)}
-                      onKeyDown={handleArgsKeyDown}
-                      onBlur={handleArgsBlur}
-                      onScroll={(e) => {
-                        if (gutterRef) gutterRef.scrollTop = e.currentTarget.scrollTop;
-                      }}
-                    />
-                  </div>
-                </div>
-                <div class="setting-desc" style="font-size:11px">
-                  Pre-filled from your client GC preset. Calibrated for smooth frame pacing and fast startup without Stop-The-World freezes. Edit, add, or remove any flag — heap memory (-Xmx/-Xms) is managed by the memory settings above.
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Section 4: Instance Actions & Danger Zone */}
-          <div class="card-gamemode-section">
-            <div class="card-section-header">
-              <span class="card-section-tag tag-settings-instances">ACTIONS</span>
-              <span class="card-section-label">Instance Actions & Maintenance</span>
-              <span class="card-section-desc">Duplication and lifecycle controls</span>
-            </div>
-            <div class="card-section-body">
-              {/* Clone Instance Row */}
-              <div class="setting-row full">
-                <div class="setting-info">
-                  <span class="setting-name">Clone instance</span>
-                  <span class="setting-desc">Make an exact copy with the same loader, mods, configs, and worlds. Useful for testing without risking your save files.</span>
-                </div>
-                <div class="setting-control">
-                  <button
-                    class="btn btn--primary btn--sm"
-                    disabled={cloning()}
-                    onClick={async () => {
-                      const inst = instance();
-                      if (!inst) return;
-                      setCloning(true);
-                      try {
-                        const cloned = await cloneInstance(inst.id);
-                        await refetchInstances();
-                        showToast({
-                          title: "Instance cloned",
-                          message: `Created "${cloned.name}".`,
-                          type: "success",
-                          autoCloseMs: 3500,
-                        });
-                      } catch (e: any) {
-                        showToast({
-                          title: "Clone failed",
-                          message: typeof e === "string" ? e : (e as Error).message ?? "Unknown error",
-                          type: "error",
-                          autoCloseMs: 6000,
-                        });
-                      } finally {
-                        setCloning(false);
-                      }
-                    }}
-                  >
-                    {cloning() ? "Cloning..." : "Clone"}
-                  </button>
-                </div>
-              </div>
-
-              {/* Danger Row: Delete Instance */}
-              <div class="setting-row full" style="border-left-color:var(--danger)">
-                <div class="setting-info">
-                  <span class="setting-name" style="color:var(--danger)">Delete instance</span>
-                  <span class="setting-desc">Permanently remove this instance, including all mods, config files, world saves, and screenshots. This action cannot be undone.</span>
-                </div>
-                <div class="setting-control">
-                  <Show when={!deleteConfirm()} fallback={
-                    <div style="display:flex;gap:8px;align-items:center">
-                      <input
-                        class="field-control field-control--text"
-                        style="max-width:140px;border-color:var(--danger)"
-                        placeholder="Type Confirm"
-                        onInput={(e) => setDeleteCountdown(e.currentTarget.value === "Confirm" ? 0 : 1)}
-                      />
+                    <Show when={instance() && instance()!.icon !== "cube"}>
                       <button
-                        class="btn btn--danger btn--sm"
-                        disabled={deleteCountdown() !== 0}
+                        class="btn btn--ghost btn--sm"
                         onClick={async () => {
                           const inst = instance();
                           if (!inst) return;
-                          await deleteInstance(inst.id);
-                          await refetchInstances();
-                          refreshPinnedInstanceIds().catch(() => {});
-                          setActiveScreen("library");
+                          try {
+                            await clearInstanceIcon(inst.id);
+                            await refetchInstances();
+                            showToast({ title: "Icon reset", message: "", type: "info", autoCloseMs: 2000 });
+                          } catch (e) {
+                            showToast({ title: "Couldn't reset icon", message: String(e), type: "error" });
+                          }
                         }}
                       >
-                        Delete
+                        Reset
                       </button>
-                      <button class="btn btn--ghost btn--sm" onClick={() => setDeleteConfirm(false)}>Cancel</button>
+                    </Show>
+                  </div>
+                </div>
+
+                {/* Row 3: Mod Loader */}
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <div style="display:flex;align-items:center;gap:8px">
+                      <span class="setting-name">Mod loader</span>
+                      <span class={`badge badge--loader ${loaderBadgeClass(instance()?.loader?.type || "")}`}>
+                        {loaderLabel(instance()?.loader?.type || "")} {instance()?.loader?.version || ""}
+                      </span>
                     </div>
-                  }>
+                    <span class="setting-desc">Switch loaders or update the active loader build</span>
+                  </div>
+                  <div class="setting-control">
                     <button
-                      class="btn btn--danger btn--sm"
+                      class="btn btn--sm"
+                      disabled={gameRunning()}
+                      onClick={() => {
+                        const inst = instance();
+                        if (inst) openChangeLoaderModal(inst.id);
+                      }}
+                      data-tip={gameRunning() ? "Game is running" : undefined}
+                    >
+                      <IconShuffle /> Change loader
+                    </button>
+                  </div>
+                </div>
+
+                {/* Row 4: Installation Details & Folder */}
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Installation directory</span>
+                    <span class="setting-desc">
+                      Minecraft {instance()?.game_version} · {instance()?.mod_count || 0} {(instance()?.mod_count || 0) === 1 ? "mod" : "mods"} installed
+                    </span>
+                  </div>
+                  <div class="setting-control">
+                    <button
+                      class="btn btn--sm"
+                      onClick={() => {
+                        const inst = instance();
+                        if (inst) openInstanceFolder(inst.id);
+                      }}
+                    >
+                      <IconFolderOpen /> Open folder
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 2: Memory Allocation (Right 6 cols) */}
+          <div class="card-gamemode-section bento-col-6">
+            <div class="card-section-header">
+              <div class="bento-card-title">
+                <IconCpu />
+                <span>Memory Allocation</span>
+              </div>
+              <span class="bento-badge">MEMORY</span>
+            </div>
+            <div class="card-section-body">
+              <div class="setting-card-stack">
+                {/* Automatic toggle row */}
+                <div
+                  class="setting-row setting-row--clickable"
+                  onClick={() => toggleAdaptive()}
+                >
+                  <div class="setting-info">
+                    <span class="setting-name">Automatic memory allocation</span>
+                    <span class="setting-desc">Dynamically calibrate heap RAM from installed mods and system memory</span>
+                  </div>
+                  <div class="setting-control">
+                    <TactileSwitch
+                      checked={isAdaptive()}
+                      onChange={toggleAdaptive}
+                      aria-label="Automatic memory allocation"
+                    />
+                  </div>
+                </div>
+
+                {/* Dynamic Allocated Display OR Manual Slider */}
+                <Show
+                  when={isAdaptive()}
+                  fallback={
+                    <div class="setting-row" style="flex-direction:column;align-items:stretch;gap:10px">
+                      <div class="setting-info">
+                        <span class="setting-name">Custom memory limit</span>
+                        <span class="setting-desc">Explicit maximum heap RAM passed via -Xmx</span>
+                      </div>
+                      <div>
+                        <input
+                          type="range"
+                          class="slider"
+                          min={512}
+                          max={manualMax()}
+                          step={256}
+                          value={memoryValue()}
+                          style={`--slider-pct: ${((memoryValue() - 512) / (manualMax() - 512)) * 100}%`}
+                          onInput={(e) => {
+                            const inst = instance();
+                            if (!inst) return;
+                            const snapped = Math.max(512, Math.round(parseInt(e.currentTarget.value) / 256) * 256);
+                            e.currentTarget.style.setProperty("--slider-pct", `${((snapped - 512) / (manualMax() - 512)) * 100}%`);
+                            setMemoryDraft(snapped);
+                            commitMemory(inst.id, snapped);
+                          }}
+                        />
+                        <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:4px">
+                          <span>512 MB</span>
+                          <span style="color:var(--accent);font-weight:700;font-size:13px">{(memoryValue() / 1024).toFixed(1).replace('.0', '')} GB</span>
+                          <span>{Math.round(manualMax() / 1024)} GB</span>
+                        </div>
+                        <div style={`font-size:11px;font-weight:600;margin-top:6px;color:${memoryHint(memoryValue()).color}`}>
+                          {memoryHint(memoryValue()).text}
+                        </div>
+                      </div>
+                    </div>
+                  }
+                >
+                  <div class="setting-row mem-telemetry-plate" style="flex-direction:column;align-items:stretch;gap:12px">
+                    <Show when={effectiveMemory()} fallback={<div class="setting-info"><span class="setting-name">Calculating footprint...</span></div>}>
+                      {(em) => (
+                        <>
+                          <div class="mem-telemetry-header">
+                            <div class="mem-telemetry-info">
+                              <span class="mem-telemetry-title">Adaptive Memory Footprint</span>
+                              <span class="mem-telemetry-desc">Calculated from active mods, loader overhead, and system headroom</span>
+                            </div>
+                            <div class="mem-hero-stat">
+                              <div class="mem-hero-val">
+                                {formatMemGb(em().value_mb)}
+                              </div>
+                              <Show when={em().capped}>
+                                <span class="mem-status-badge mem-status-badge--capped">
+                                  <IconAlertTriangle /> CAPPED
+                                </span>
+                                <span class="mem-hero-sub">
+                                  Pack suggests {formatMemGb(em().target_mb)}
+                                </span>
+                              </Show>
+                              <Show when={!em().capped && em().value_mb > em().target_mb}>
+                                <span class="mem-status-badge mem-status-badge--floor">
+                                  <IconBolt /> MIN FLOOR
+                                </span>
+                                <span class="mem-hero-sub">
+                                  Raised to {formatMemGb(em().min_mb)} floor
+                                </span>
+                              </Show>
+                              <Show when={!em().capped && em().value_mb <= em().target_mb}>
+                                <span class="mem-status-badge mem-status-badge--optimal">
+                                  <IconCheck /> OPTIMAL
+                                </span>
+                                <span class="mem-hero-sub">
+                                  Calibrated for current mod stack
+                                </span>
+                              </Show>
+                            </div>
+                          </div>
+
+                          <div class="mem-budget-bar">
+                            <For each={em().breakdown}>
+                              {(row) => {
+                                const cat = getBreakdownCategory(row.label);
+                                const pct = Math.max(3, (row.value_mb / Math.max(1, em().target_mb)) * 100);
+                                return (
+                                  <div
+                                    class={`mem-budget-seg mem-budget-seg--${cat.cls}`}
+                                    style={{ width: `${pct}%` }}
+                                    data-tip={`${row.label} · ${formatBreakdownGb(row.value_mb)}`}
+                                  />
+                                );
+                              }}
+                            </For>
+                          </div>
+
+                          <div class="mem-breakdown-grid">
+                            <For each={em().breakdown}>
+                              {(row) => {
+                                const cat = getBreakdownCategory(row.label);
+                                return (
+                                  <div class="mem-grid-cell">
+                                    <div class="mem-cell-left">
+                                      <span class={`mem-cell-badge mem-cell-badge--${cat.cls}`}>[{cat.tag}]</span>
+                                      <span class="mem-cell-label">{row.label}</span>
+                                    </div>
+                                    <span class="mem-cell-val">{formatBreakdownGb(row.value_mb)}</span>
+                                  </div>
+                                );
+                              }}
+                            </For>
+                          </div>
+
+                          <div class="mem-footer-banner">
+                            <div style="display:flex;align-items:center">
+                              <span class="mem-footer-label">Calculated Pack Target:</span>
+                              <span class="mem-footer-hint">(256 MB blocks · 10 GB ceiling)</span>
+                            </div>
+                            <span class="mem-footer-val">{formatMemGb(em().target_mb)}</span>
+                          </div>
+                        </>
+                      )}
+                    </Show>
+                  </div>
+                </Show>
+              </div>
+            </div>
+          </div>
+
+          {/* Card 3: Java & JVM Arguments (Left 7 cols) */}
+          <div class="card-gamemode-section bento-col-7">
+            <div class="card-section-header">
+              <div class="bento-card-title">
+                <IconCoffee />
+                <span>Java & JVM Arguments</span>
+              </div>
+              <span class="bento-badge">RUNTIME</span>
+            </div>
+            <div class="card-section-body">
+              <div class="java-args-panel">
+                <div class="java-args-panel-header" style="display:flex;align-items:center;gap:8px">
+                  <span>JVM flags (one per line · space = new line)</span>
+                  <span style="margin-left:auto;display:flex;align-items:center;gap:6px;text-transform:none;letter-spacing:0;font-weight:500;font-size:var(--fs-2xs);color:var(--muted)">
+                    <span>Preset:</span>
+                    <strong style="color:var(--text);font-weight:600">{presetLabel(globalPreset())}</strong>
+                    <Show when={!isCurrentlyPreset()}>
+                      <span style="color:var(--accent);font-weight:600">· custom</span>
+                    </Show>
+                  </span>
+                </div>
+                <div class="code-editor">
+                  <div class="code-editor-gutter" ref={(el) => (gutterRef = el)}>
+                    <For each={lineNumbers()}>
+                      {(n) => <span>{n}</span>}
+                    </For>
+                  </div>
+                  <textarea
+                    class="code-editor-input"
+                    spellcheck={false}
+                    placeholder={"Flags from your GC preset will appear here.\nEdit freely — these are what's passed at launch."}
+                    value={extraArgsText()}
+                    onInput={(e) => setExtraArgsText(e.currentTarget.value)}
+                    onKeyDown={handleArgsKeyDown}
+                    onBlur={handleArgsBlur}
+                    onScroll={(e) => {
+                      if (gutterRef) gutterRef.scrollTop = e.currentTarget.scrollTop;
+                    }}
+                  />
+                </div>
+              </div>
+              <div class="card-section-hint">
+                Pre-filled from your client GC preset. Heap memory (-Xmx/-Xms) is managed automatically by Memory Allocation above.
+              </div>
+            </div>
+          </div>
+
+          {/* Card 4: Instance Lifecycle & Maintenance (Right 5 cols) */}
+          <div class="card-gamemode-section bento-col-5">
+            <div class="card-section-header">
+              <div class="bento-card-title">
+                <IconSliders />
+                <span>Maintenance & Lifecycle</span>
+              </div>
+              <span class="bento-badge">LIFECYCLE</span>
+            </div>
+            <div class="card-section-body">
+              <div class="setting-card-stack">
+                {/* Clone Instance Row */}
+                <div class="setting-row">
+                  <div class="setting-info">
+                    <span class="setting-name">Clone instance</span>
+                    <span class="setting-desc">Create an exact duplicate with all mods, configs, and worlds.</span>
+                  </div>
+                  <div class="setting-control">
+                    <button
+                      class="btn btn--primary btn--sm"
+                      disabled={cloning()}
                       onClick={async () => {
-                        const settings = await getSettings();
-                        if (settings.force_delete) {
-                          const inst = instance();
-                          if (!inst) return;
-                          await deleteInstance(inst.id);
+                        const inst = instance();
+                        if (!inst) return;
+                        setCloning(true);
+                        try {
+                          const cloned = await cloneInstance(inst.id);
                           await refetchInstances();
-                          refreshPinnedInstanceIds().catch(() => {});
-                          setActiveScreen("library");
-                        } else {
-                          setDeleteConfirm(true);
-                          setDeleteCountdown(1);
+                          showToast({
+                            title: "Instance cloned",
+                            message: `Created "${cloned.name}".`,
+                            type: "success",
+                            autoCloseMs: 3500,
+                          });
+                        } catch (e: any) {
+                          showToast({
+                            title: "Clone failed",
+                            message: typeof e === "string" ? e : (e as Error).message ?? "Unknown error",
+                            type: "error",
+                            autoCloseMs: 6000,
+                          });
+                        } finally {
+                          setCloning(false);
                         }
                       }}
                     >
-                      Delete Instance
+                      {cloning() ? "Cloning..." : "Clone"}
                     </button>
-                  </Show>
+                  </div>
+                </div>
+
+                {/* Danger Row: Delete Instance (Clean Obsidian Studio — no left border accent) */}
+                <div class="setting-row setting-row--danger">
+                  <div class="setting-info">
+                    <span class="setting-name" style="color:var(--danger)">Delete instance</span>
+                    <span class="setting-desc">Permanently remove this instance, including all mods, configs, saves, and screenshots.</span>
+                  </div>
+                  <div class="setting-control">
+                    <Show when={!deleteConfirm()} fallback={
+                      <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:flex-end">
+                        <input
+                          class="field-control field-control--text"
+                          style="max-width:130px;border-color:var(--danger)"
+                          placeholder="Type Confirm"
+                          onInput={(e) => setDeleteCountdown(e.currentTarget.value === "Confirm" ? 0 : 1)}
+                        />
+                        <button
+                          class="btn btn--danger btn--sm"
+                          disabled={deleteCountdown() !== 0}
+                          onClick={async () => {
+                            const inst = instance();
+                            if (!inst) return;
+                            await deleteInstance(inst.id);
+                            await refetchInstances();
+                            refreshPinnedInstanceIds().catch(() => {});
+                            setActiveScreen("library");
+                          }}
+                        >
+                          Delete
+                        </button>
+                        <button class="btn btn--ghost btn--sm" onClick={() => setDeleteConfirm(false)}>Cancel</button>
+                      </div>
+                    }>
+                      <button
+                        class="btn btn--danger btn--sm"
+                        onClick={async () => {
+                          const settings = await getSettings();
+                          if (settings.force_delete) {
+                            const inst = instance();
+                            if (!inst) return;
+                            await deleteInstance(inst.id);
+                            await refetchInstances();
+                            refreshPinnedInstanceIds().catch(() => {});
+                            setActiveScreen("library");
+                          } else {
+                            setDeleteConfirm(true);
+                            setDeleteCountdown(1);
+                          }
+                        }}
+                      >
+                        Delete Instance
+                      </button>
+                    </Show>
+                  </div>
                 </div>
               </div>
             </div>
@@ -3811,41 +3860,119 @@ const InstanceMods: Component = () => {
 
       {/* ═══ FILES TAB ═══ */}
       <Show when={mainTab() === "files"}>
-        <div style="padding-top:var(--space-4)">
-          <div style="display:flex;align-items:center;gap:8px;margin-bottom:12px">
-            <Show when={filePath()}>
-              <button class="btn btn--sm btn--subtle" onClick={navigateUp}>
-                <IconArrowLeft />
-                <span>Back</span>
+        <div class="inst-files-view">
+          {/* Explorer Header: Breadcrumbs + Filter + Actions */}
+          <div class="inst-files-toolbar">
+            <div class="inst-files-nav">
+              <Show when={filePath()}>
+                <button class="btn btn--sm btn--icon tip-below tip-left" onClick={navigateUp} data-tip="Up one folder" aria-label="Up one folder">
+                  <IconArrowLeft />
+                </button>
+              </Show>
+              <nav class="inst-files-breadcrumbs" aria-label="Directory path">
+                <button
+                  type="button"
+                  class={`inst-crumb ${!filePath() ? "active" : ""}`}
+                  onClick={() => navigateToFolder(undefined)}
+                >
+                  .minecraft
+                </button>
+                <For each={fileBreadcrumbs()}>
+                  {(crumb, idx) => (
+                    <>
+                      <span class="inst-crumb-sep"><IconChevronRight /></span>
+                      <button
+                        type="button"
+                        class={`inst-crumb ${idx() === fileBreadcrumbs().length - 1 ? "active" : ""}`}
+                        onClick={() => navigateToFolder(crumb.path)}
+                      >
+                        {crumb.label}
+                      </button>
+                    </>
+                  )}
+                </For>
+              </nav>
+            </div>
+
+            <div class="inst-files-actions">
+              <span class="inst-files-summary">
+                {fileCounts().folders} {fileCounts().folders === 1 ? "folder" : "folders"} · {fileCounts().files} {fileCounts().files === 1 ? "file" : "files"}
+              </span>
+              <div class="inst-files-search">
+                <span class="inst-search-icon"><IconSearch /></span>
+                <input
+                  class="field-control inst-search-input"
+                  placeholder="Filter files..."
+                  value={fileSearch()}
+                  onInput={(e) => setFileSearch(e.currentTarget.value)}
+                />
+                <Show when={fileSearch().length > 0}>
+                  <button class="inst-search-clear tip-below" onClick={() => setFileSearch("")} data-tip="Clear filter" aria-label="Clear filter">
+                    <IconX />
+                  </button>
+                </Show>
+              </div>
+              <button class="btn btn--sm btn--icon tip-below" onClick={() => loadFiles()} data-tip="Refresh" aria-label="Refresh files">
+                <IconRefresh />
               </button>
-            </Show>
-            <span style="font-size:var(--fs-xs);color:var(--muted);font-family:var(--font-mono)">
-              /{filePath() || ""}
-            </span>
-            <button class="btn btn--sm" style="margin-left:auto" onClick={() => openInstanceFolder(instance()!.id, filePath())}>
-              Open in Explorer
-            </button>
+              <button class="btn btn--sm" onClick={() => openInstanceFolder(instance()!.id, filePath())}>
+                <IconFolderOpen />
+                <span>Open in Explorer</span>
+              </button>
+            </div>
           </div>
-          <div class="mod-list">
-            <For each={files()}>
-              {(file) => (
-                <div class="mod-item" style="cursor:pointer" onClick={() => file.is_dir && navigateToFolder(file.path)}>
-                  <div class="mod-icon" style={file.is_dir ? "background:var(--accent-soft)" : "background:var(--surface-sunken)"}>
-                    <Show when={file.is_dir} fallback={
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
-                    }>
-                      <IconFolderOpen />
-                    </Show>
-                  </div>
-                  <div class="mod-details">
-                    <div class="mod-name">{file.name}</div>
-                    <div class="mod-stats">{file.is_dir ? "Folder" : formatSize(file.size)}</div>
-                  </div>
+
+          {/* Obsidian Studio File Ledger */}
+          <div class="inst-files-ledger">
+            <div class="inst-files-head">
+              <span>Name</span>
+              <span>Type</span>
+              <span class="inst-files-col-right">Size</span>
+              <span class="inst-files-col-right">Modified</span>
+            </div>
+
+            <Show
+              when={sortedFilteredFiles().length > 0}
+              fallback={
+                <div class="inst-files-empty">
+                  <IconFolderOpen />
+                  <span>{fileSearch().trim() ? `No items matching "${fileSearch()}"` : "This folder is empty"}</span>
                 </div>
-              )}
-            </For>
-            <Show when={files().length === 0}>
-              <div style="text-align:center;color:var(--muted);padding:30px;font-size:var(--fs-xs)">Empty folder</div>
+              }
+            >
+              <div class="inst-files-body">
+                <For each={sortedFilteredFiles()}>
+                  {(file) => (
+                    <div
+                      class={`inst-file-row ${file.is_dir ? "inst-file-row--dir" : ""}`}
+                      onClick={() => file.is_dir && navigateToFolder(file.path)}
+                    >
+                      <div class="inst-file-name-cell">
+                        <span class={`inst-file-ico ${file.is_dir ? "inst-file-ico--dir" : ""}`}>
+                          <Show when={file.is_dir} fallback={<IconFileText />}>
+                            <IconFolderOpen />
+                          </Show>
+                        </span>
+                        <span class="inst-file-name">{file.name}</span>
+                      </div>
+                      <div class="inst-file-type-cell">
+                        <span class={`inst-file-pill ${file.is_dir ? "inst-file-pill--dir" : ""}`}>
+                          {file.is_dir ? "Folder" : fileExtLabel(file.name)}
+                        </span>
+                      </div>
+                      <div class="inst-file-size-cell inst-files-col-right">
+                        {file.is_dir ? "—" : formatSize(file.size)}
+                      </div>
+                      <div class="inst-file-date-cell inst-files-col-right">
+                        <span>{file.modified ? formatDate(file.modified) : "—"}</span>
+                        <Show when={file.is_dir}>
+                          <span class="inst-file-chevron"><IconChevronRight /></span>
+                        </Show>
+                      </div>
+                    </div>
+                  )}
+                </For>
+              </div>
             </Show>
           </div>
         </div>
