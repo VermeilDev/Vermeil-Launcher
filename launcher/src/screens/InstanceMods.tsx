@@ -8,13 +8,12 @@ import { reportDependencyIssues, DependencyIssue } from "../components/Dependenc
 import { contentVersion } from "../lib/contentVersion";
 import { loaderLabel, loaderBadgeClass, loaderBannerColor } from "../lib/loader";
 import Dropdown, { DropdownOption } from "../components/Dropdown";
-import ModDetailModal from "../modals/ModDetailModal";
-import CompanionDetailModal from "../modals/CompanionDetailModal";
+import ModInspector, { InspectedContent } from "../components/ModInspector";
 import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoaderModal";
 import { openPinInstancesModal } from "../modals/PinInstancesModal";
 import { formatDownloads, formatSize, formatDate } from "../lib/format";
 import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, cloneInstance, getSettings, saveSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
-import { IconArrowLeft, IconBolt, IconClock, IconMonitor, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconGrid, IconList, IconShuffle } from "../components/Icons";
+import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
 import TactileSwitch from "../components/TactileSwitch";
 import { enqueueInstallTask, isTaskQueuedOrActive, isTaskActive, isTaskQueued } from "../services/modpackQueue";
@@ -241,7 +240,6 @@ function getInstalledModDisplayLoader(mod: any, instanceLoaderType?: string): st
 
 const InstanceMods: Component = () => {
   const [mainTab, setMainTab] = createSignal<InstanceTab>(initialInstanceTab() as InstanceTab || "content");
-  const [viewMode, setViewMode] = createSignal<"grid" | "compact">("grid");
 
   const instance = () => {
     const list = instances();
@@ -651,8 +649,7 @@ const InstanceMods: Component = () => {
   };
 
   const handleFavoriteCardClick = (fav: FavoriteItem) => {
-    setDetailMod(favToModHit(fav));
-    setDetailModSource(fav.platform as "modrinth" | "curseforge");
+    setSelectedInspectKey(`fav:${fav.id}`);
   };
   // Installed content renders its full filtered list (client-side, scrollable) —
   // no pagination or page-size control. The canonical `.card-grid` handles reflow.
@@ -771,10 +768,9 @@ const InstanceMods: Component = () => {
   const [installedPage, setInstalledPage] = createSignal(1);
   const [favoritesPage, setFavoritesPage] = createSignal(1);
   const [modSource, setModSource] = createSignal<"modrinth" | "curseforge">("modrinth");
-  /** Project shown in the detail overlay, if any. */
-  const [detailMod, setDetailMod] = createSignal<ModHit | null>(null);
+  /** Key of the item currently inspected in the live right-hand ModInspector. */
+  const [selectedInspectKey, setSelectedInspectKey] = createSignal<string | null>(null);
   const [detailModSource, setDetailModSource] = createSignal<"modrinth" | "curseforge">("modrinth");
-  const [companionModalOpen, setCompanionModalOpen] = createSignal(false);
 
   interface IncompatiblePrompt {
     mod: ModHit;
@@ -1391,18 +1387,17 @@ const InstanceMods: Component = () => {
     browseFilter();
     currentPage();
     if (contentTab() === "browse") {
-      setDetailMod(null);
+      setSelectedInspectKey(null);
     }
   });
 
   createEffect(on([contentTab, mainTab], () => {
-    setDetailMod(null);
-    setCompanionModalOpen(false);
+    setSelectedInspectKey(null);
   }, { defer: true }));
 
   /**
-   * Card click. Multi-select owns the gesture while it's active; otherwise the
-   * card opens its detail overlay.
+   * Row click. Multi-select owns the gesture while it's active; otherwise the
+   * row selects into the live side Inspector.
    */
   const handleCardClick = (mod: ModHit) => {
     if (selectMode()) {
@@ -1410,45 +1405,11 @@ const InstanceMods: Component = () => {
       return;
     }
     setDetailModSource(modSource());
-    setDetailMod(mod);
+    setSelectedInspectKey(`browse:${mod.project_id}`);
   };
 
-  /**
-   * Click an installed content card to inspect its details, change its version,
-   * or reinstall it.
-   */
   const handleInstalledCardClick = (mod: any) => {
-    if (!mod.project_id) {
-      showToast({
-        title: "Local file",
-        message: "This is a locally added file with no online repository linked.",
-        type: "info",
-      });
-      return;
-    }
-    const isCf = mod.source === "curseforge" || /^\d+$/.test(mod.project_id);
-    const src: "modrinth" | "curseforge" = isCf ? "curseforge" : "modrinth";
-    setDetailModSource(src);
-    const hit: ModHit = {
-      project_id: mod.project_id,
-      slug: mod.project_id,
-      title: mod.title || mod.filename,
-      description: mod.description || "",
-      icon_url: mod.icon_url || null,
-      downloads: 0,
-      follows: 0,
-      client_side: null,
-      server_side: null,
-      categories: mod.loaders || [],
-      versions: mod.game_versions || [],
-      latest_version: mod.version_id,
-      version_name: mod.version_number,
-      author: mod.author,
-      project_type: mod.category || "mod",
-    };
-    (hit as any).category = mod.category || "mod";
-    (hit as any).source = src;
-    setDetailMod(hit);
+    setSelectedInspectKey(`inst:${mod.id}`);
   };
 
   const handleSourceToggle = () => {
@@ -2121,6 +2082,132 @@ const InstanceMods: Component = () => {
     }
 
     return result;
+  });
+
+  /** Convert an installed mod record into an InspectedContent entry for the live Inspector. */
+  const installedToInspectItem = (mod: any): InspectedContent => {
+    const itemCat = resolveItemCategory(mod, instance()?.loader?.type);
+    if (!mod.project_id) {
+      return { kind: "local", installedMod: mod, category: itemCat };
+    }
+    const isCf = mod.source === "curseforge" || /^\d+$/.test(mod.project_id);
+    const src: "modrinth" | "curseforge" = isCf ? "curseforge" : "modrinth";
+    const compatible = isInstalledModCompatible(mod, instance()?.loader?.type);
+    const displayLoader = getInstalledModDisplayLoader(mod, instance()?.loader?.type);
+    const hit: ModHit = {
+      project_id: mod.project_id,
+      slug: mod.slug || mod.project_id,
+      title: mod.title || mod.filename,
+      description: mod.description || "",
+      icon_url: mod.icon_url || null,
+      downloads: 0,
+      follows: 0,
+      client_side: null,
+      server_side: null,
+      categories: mod.loaders || [],
+      versions: mod.game_versions || [],
+      latest_version: mod.version_id,
+      version_name: mod.version_number,
+      author: mod.author,
+      project_type: itemCat,
+    };
+    (hit as any).category = itemCat;
+    (hit as any).source = src;
+    return {
+      kind: "mod",
+      mod: hit,
+      source: src,
+      category: itemCat,
+      loaders: mod.loaders || [],
+      installedMod: mod,
+      compatible,
+      incompatibleReason: compatible ? undefined : `Built for ${displayLoader}`,
+      update: modUpdates().get(mod.project_id),
+    };
+  };
+
+  /** Resolved item currently displayed in the live side Inspector.
+   *  Declared after all list helpers so createMemo never hits a TDZ on setup. */
+  const inspectedContent = createMemo<InspectedContent | null>(() => {
+    const key = selectedInspectKey();
+    const tab = contentTab();
+    const inst = instance();
+
+    if (tab === "installed") {
+      const hasComp = showCompanion() && installedPage() === 1;
+      const list = pagedInstalledMods();
+      if (key === "companion" && hasComp) return { kind: "companion" };
+      if (key && key.startsWith("inst:")) {
+        const id = key.slice(5);
+        const found = list.find((m: any) => m.id === id);
+        if (found) return installedToInspectItem(found);
+      }
+      if (hasComp) return { kind: "companion" };
+      if (list.length > 0) return installedToInspectItem(list[0]);
+      return null;
+    }
+
+    if (tab === "browse") {
+      if (inst?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) {
+        return null;
+      }
+      const list = displayBrowseResults();
+      if (list.length === 0) return null;
+      const chosen =
+        (key && key.startsWith("browse:")
+          ? list.find((m) => m.project_id === key.slice(7))
+          : undefined) || list[0];
+      const cat = resolveItemCategory(chosen, inst?.loader?.type, browseFilter());
+      const installedMod = instanceMods().find((m: any) => m.project_id === chosen.project_id);
+      const compat = checkModCompatibility(chosen, inst?.game_version || "", inst?.loader?.type || "", cat);
+      return {
+        kind: "mod",
+        mod: chosen,
+        source: modSource(),
+        category: cat,
+        loaders: extractLoaders(chosen.categories),
+        installedMod,
+        compatible: compat,
+        incompatibleReason: compat ? undefined : "No matching build",
+        update: installedMod ? modUpdates().get(chosen.project_id) : undefined,
+      };
+    }
+
+    if (tab === "favorites") {
+      const list = pagedFavorites();
+      if (list.length === 0) return null;
+      const chosen =
+        (key && key.startsWith("fav:")
+          ? list.find((f) => f.id === key.slice(4))
+          : undefined) || list[0];
+      const compat = checkFavCompatibility(chosen);
+      const installedMod = instanceMods().find((m: any) => m.project_id === chosen.project_id);
+      return {
+        kind: "mod",
+        mod: favToModHit(chosen),
+        source: chosen.platform as "modrinth" | "curseforge",
+        category: chosen.category,
+        loaders: chosen.loaders || [],
+        installedMod,
+        compatible: compat.compatible,
+        incompatibleReason: compat.reason,
+        update: installedMod ? modUpdates().get(chosen.project_id) : undefined,
+      };
+    }
+
+    return null;
+  });
+
+  const activeInspectKey = createMemo<string | null>(() => {
+    const cur = inspectedContent();
+    if (!cur) return null;
+    if (cur.kind === "companion") return "companion";
+    if (cur.kind === "local") return `inst:${cur.installedMod.id}`;
+    const tab = contentTab();
+    if (tab === "installed" && cur.installedMod) return `inst:${cur.installedMod.id}`;
+    if (tab === "browse") return `browse:${cur.mod.project_id}`;
+    if (tab === "favorites") return `fav:${cur.source}:${cur.mod.project_id}`;
+    return null;
   });
 
   return (
@@ -2850,12 +2937,12 @@ const InstanceMods: Component = () => {
         </div>
       </Show>
 
-      {/* ═══ CONTENT TAB ═══ */}
+      {/* ═══ CONTENT TAB (LEDGER + LIVE INSPECTOR WORKBENCH) ═══ */}
       <Show when={mainTab() === "content"}>
-        <div class="inst-content-deck">
-          {/* Sticky Controls Deck: Mode Toggle + Category Navigation + Filter Toolbar Box */}
+        <div class="inst-content-workbench">
+          <div class="inst-ledger-col">
+          {/* Controls Deck: Mode Toggle + Search + Category Pill Strip */}
           <div class="inst-content-sticky-deck">
-            {/* Filter & Search Toolbar (1-Row Solid Panel Box) */}
             <div class="inst-unified-toolbar">
               <div class="inst-toolbar-left">
                 {/* Mode Segmented Toggle: Installed vs Browse vs Favorites */}
@@ -2996,27 +3083,6 @@ const InstanceMods: Component = () => {
                       <IconX />
                     </Show>
                   </button>
-                  {/* View Mode Toggle: Grid vs Compact pinned to far right */}
-                  <div class="view-mode-tabs view-mode-toggle">
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "grid" ? "active" : ""}`}
-                      onClick={() => setViewMode("grid")}
-                      data-tip="Grid view"
-                      aria-label="Grid view"
-                    >
-                      <IconGrid />
-                    </button>
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
-                      onClick={() => setViewMode("compact")}
-                      data-tip="Compact view"
-                      aria-label="Compact view"
-                    >
-                      <IconList />
-                    </button>
-                  </div>
                 </Show>
 
                 <Show when={contentTab() === "browse"}>
@@ -3028,9 +3094,9 @@ const InstanceMods: Component = () => {
                       onChange={handleBrowseVersionChange}
                       searchable={true}
                       searchPlaceholder="Search versions..."
-                      width="145px"
+                      width="140px"
                     />
-                    <Dropdown prefix="Sort: " value={sortBy()} options={SORT_OPTIONS} onChange={handleSortChange} width="155px" />
+                    <Dropdown prefix="Sort: " value={sortBy()} options={SORT_OPTIONS} onChange={handleSortChange} width="146px" />
                   </Show>
                   <button
                     class={`btn inst-panel-btn inst-action-btn ${selectMode() ? "active" : ""}`}
@@ -3038,27 +3104,6 @@ const InstanceMods: Component = () => {
                   >
                     {selectMode() ? `Cancel (${selectedItems().size})` : "Select"}
                   </button>
-                  {/* View Mode Toggle: Grid vs Compact pinned to far right */}
-                  <div class="view-mode-tabs view-mode-toggle">
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "grid" ? "active" : ""}`}
-                      onClick={() => setViewMode("grid")}
-                      data-tip="Grid view"
-                      aria-label="Grid view"
-                    >
-                      <IconGrid />
-                    </button>
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
-                      onClick={() => setViewMode("compact")}
-                      data-tip="Compact view"
-                      aria-label="Compact view"
-                    >
-                      <IconList />
-                    </button>
-                  </div>
                 </Show>
 
                 <Show when={contentTab() === "favorites"}>
@@ -3070,29 +3115,8 @@ const InstanceMods: Component = () => {
                       { value: "name", label: "Alphabetical" },
                     ]}
                     onChange={(val) => setFavoritesSort(val as "newest" | "name")}
-                    width="165px"
+                    width="156px"
                   />
-                  {/* View Mode Toggle: Grid vs Compact pinned to far right */}
-                  <div class="view-mode-tabs view-mode-toggle">
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below ${viewMode() === "grid" ? "active" : ""}`}
-                      onClick={() => setViewMode("grid")}
-                      data-tip="Grid view"
-                      aria-label="Grid view"
-                    >
-                      <IconGrid />
-                    </button>
-                    <button
-                      type="button"
-                      class={`view-mode-btn tip-below tip-right ${viewMode() === "compact" ? "active" : ""}`}
-                      onClick={() => setViewMode("compact")}
-                      data-tip="Compact view"
-                      aria-label="Compact view"
-                    >
-                      <IconList />
-                    </button>
-                  </div>
                 </Show>
               </div>
             </div>
@@ -3177,66 +3201,63 @@ const InstanceMods: Component = () => {
 
           {/* ═══ INSTALLED CONTENT TAB ═══ */}
           <Show when={contentTab() === "installed"}>
-            <Show when={(instance()?.mod_count || 0) === 0}>
-            <div style="text-align:center;color:var(--muted);padding:30px;font-size:var(--fs-xs)">No content installed. Switch to "Browse mods" to find some.</div>
+          <Show when={(instance()?.mod_count || 0) === 0}>
+            <div class="browse-status-pane">
+              <div class="browse-status-icon"><IconPackage /></div>
+              <div class="browse-status-title">No content installed</div>
+              <div class="browse-status-text">Switch to Browse to discover mods, shaders, resource packs, and datapacks.</div>
+            </div>
           </Show>
           <Show when={(instance()?.mod_count || 0) > 0 && totalInstalledCount() === 0}>
-            <div style="text-align:center;color:var(--muted);padding:30px;font-size:var(--fs-xs)">No installed content matches your search.</div>
+            <div class="browse-status-pane">
+              <div class="browse-status-icon"><IconSearch /></div>
+              <div class="browse-status-title">No matches found</div>
+              <div class="browse-status-text">No installed content matches your filter.</div>
+            </div>
           </Show>
-          <div class={`inst-card-grid ${viewMode() === "compact" ? "compact" : ""}`}>
-            {/* Managed-mod entry for the Vermeil companion mod. Shown on page 1 of
-                supported instances; the toggle here turns Vermeil's in-game
-                features on/off for this instance (the jar is disabled in place,
-                not deleted, so re-enabling needs no re-download). The jar itself
-                is launcher-managed, so there's no delete affordance. */}
+          <Show when={(showCompanion() && installedPage() === 1) || pagedInstalledMods().length > 0}>
+          <div class="inst-ledger">
             <Show when={showCompanion() && installedPage() === 1}>
               <div
-                class="card card--mod"
-                style={{
-                  opacity: (instance()?.companion_enabled === false || installedSelectMode()) ? "0.45" : "1",
-                  cursor: installedSelectMode() ? "default" : "pointer",
-                }}
+                class={`inst-ledger-row ${activeInspectKey() === "companion" ? "active-inspect" : ""} ${instance()?.companion_enabled === false ? "is-disabled" : ""}`}
+                style={{ opacity: installedSelectMode() ? "0.45" : undefined, cursor: installedSelectMode() ? "default" : "pointer" }}
                 onClick={() => {
                   if (installedSelectMode()) return;
-                  setCompanionModalOpen(true);
+                  setSelectedInspectKey("companion");
                 }}
               >
-                <div class="mod-card-header">
-                  <div class="mod-card-icon mod-card-icon--companion">
-                    <img src="/logo.png" alt="" draggable={false} />
-                  </div>
-                  <div class="mod-card-name-wrap">
-                    <div class="mod-card-name">Vermeil companion mod</div>
-                    <div class="mod-card-author">by Vermeil</div>
-                  </div>
+                <div class="inst-ledger-ico inst-ledger-ico--companion">
+                  <img src="/logo.png" alt="" draggable={false} />
                 </div>
-                <div class="mod-card-desc">Vermeil's custom in-game features on supported versions. Auto-installed and managed by the launcher.</div>
-                <div class="mod-card-footer">
-                  <div class="mod-card-meta">
+                <div class="inst-ledger-main">
+                  <div class="inst-ledger-top">
+                    <span class="inst-ledger-name">Vermeil companion mod</span>
+                    <span class="inst-ledger-author">by Vermeil</span>
                     <span class="mod-card-pill">Managed</span>
-                    <Show when={instance()?.companion_version || (instanceDetail() as any)?.companion_version}>
-                      {(v) => <span class="mod-meta-ver">{v()}</span>}
-                    </Show>
                   </div>
-                  <div class="mod-card-actions">
-                    <TactileSwitch
-                      class="tactile-switch--sm"
-                      checked={instance()?.companion_enabled ?? true}
-                      disabled={installedSelectMode()}
-                      aria-label="Toggle Vermeil features on this instance"
-                      onChange={async (next) => {
-                        const inst = instance();
-                        if (!inst) return;
-                        try {
-                          await setInstanceCompanionEnabled(inst.id, next);
-                          await refetchInstances();
-                          await refetchDetail();
-                        } catch (e) {
-                          showToast({ title: "Couldn't update", message: String(e), type: "error" });
-                        }
-                      }}
-                    />
-                  </div>
+                  <div class="inst-ledger-desc">Vermeil's custom in-game features on supported versions. Auto-installed and managed by the launcher.</div>
+                </div>
+                <Show when={instance()?.companion_version || (instanceDetail() as any)?.companion_version}>
+                  {(v) => <span class="inst-ledger-meta">{v()}</span>}
+                </Show>
+                <div class="inst-ledger-acts">
+                  <TactileSwitch
+                    class="tactile-switch--sm"
+                    checked={instance()?.companion_enabled ?? true}
+                    disabled={installedSelectMode()}
+                    aria-label="Toggle Vermeil features on this instance"
+                    onChange={async (next) => {
+                      const inst = instance();
+                      if (!inst) return;
+                      try {
+                        await setInstanceCompanionEnabled(inst.id, next);
+                        await refetchInstances();
+                        await refetchDetail();
+                      } catch (e) {
+                        showToast({ title: "Couldn't update", message: String(e), type: "error" });
+                      }
+                    }}
+                  />
                 </div>
               </div>
             </Show>
@@ -3248,13 +3269,11 @@ const InstanceMods: Component = () => {
                 const displayLoader = () => getInstalledModDisplayLoader(mod, instance()?.loader?.type);
                 const loaderTitle = () => displayLoader().charAt(0).toUpperCase() + displayLoader().slice(1);
                 const vnum = () => instance() ? contentVersion((mod as any).version_number, mod.filename, instance()!.game_version) : null;
+                const isSelected = () => installedSelectMode() && selectedInstalled().has(mod.id);
                 return (
                 <div
-                  class={`card card--mod ${installedSelectMode() && selectedInstalled().has(mod.id) ? "mod-item-selected" : ""}`}
-                  style={{
-                    opacity: mod.enabled ? (isDeletingInstalled() && selectedInstalled().has(mod.id) ? "0.4" : "1") : "0.52",
-                    cursor: "pointer",
-                  }}
+                  class={`inst-ledger-row ${activeInspectKey() === `inst:${mod.id}` ? "active-inspect" : ""} ${isSelected() ? "is-selected-del" : ""} ${!mod.enabled ? "is-disabled" : ""}`}
+                  style={{ opacity: isDeletingInstalled() && selectedInstalled().has(mod.id) ? "0.4" : undefined }}
                   onClick={() => {
                     if (installedSelectMode()) {
                       const s = new Set(selectedInstalled());
@@ -3266,187 +3285,118 @@ const InstanceMods: Component = () => {
                     handleInstalledCardClick(mod);
                   }}
                 >
-                  <div class="mod-card-header">
-                    <Show when={installedSelectMode()}>
-                      <div class={`mod-card-check ${selectedInstalled().has(mod.id) ? "is-selected" : ""}`}>
-                        <Show when={selectedInstalled().has(mod.id)}>
-                          <IconCheck />
-                        </Show>
-                      </div>
-                    </Show>
-                    <div class="mod-card-icon">
-                      <Show when={resolveIconUrl(mod as any)} fallback={
-                        <span class="side-icon" style="width:18px;height:18px">{(mod as any).category === "resourcepack" ? <IconShirt /> : (mod as any).category === "shader" ? <IconWand /> : <IconCube />}</span>
-                      }>
-                        <img
-                          src={resolveIconUrl(mod as any)!}
-                          alt=""
-                          draggable={false}
-                          onError={(e) => {
-                            const fallback = (mod as any).icon_url;
-                            if (fallback && e.currentTarget.src !== fallback) {
-                              e.currentTarget.src = fallback;
-                            } else {
-                              e.currentTarget.style.display = "none";
-                            }
-                          }}
-                        />
+                  <Show when={installedSelectMode()}>
+                    <div class={`mod-card-check ${selectedInstalled().has(mod.id) ? "is-selected" : ""}`}>
+                      <Show when={selectedInstalled().has(mod.id)}>
+                        <IconCheck />
                       </Show>
                     </div>
-                    <div class="mod-card-name-wrap">
-                      <div class="mod-card-name">{mod.title || mod.filename}</div>
-                      <Show when={(mod as any).author}>
-                        <div class="mod-card-author">by {(mod as any).author}</div>
-                      </Show>
-                    </div>
-                    <Show when={(mod as any).project_id}>
-                      {(() => {
-                        const m = mod as any;
-                        const isCf = m.source === "curseforge" || /^\d+$/.test(m.project_id);
-                        const p: "modrinth" | "curseforge" = isCf ? "curseforge" : (m.platform || "modrinth");
-                        const fav = isFavorite(p, m.project_id);
-                        return (
-                          <button
-                            type="button"
-                            class={`card-fav-ghost tip-right ${fav ? "active" : ""}`}
-                            data-tip={fav ? "Unfavorite" : "Favorite"}
-                            aria-label="Toggle favorite"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              const cat = resolveItemCategory(m, instance()?.loader?.type);
-                              toggleFavoriteItem({
-                                id: `${p}:${m.project_id}`,
-                                platform: p,
-                                project_id: m.project_id,
-                                slug: m.slug || m.filename,
-                                title: m.title || m.filename,
-                                description: m.description || "",
-                                author: m.author,
-                                icon_url: m.icon_url,
-                                local_icon_path: m.local_icon_path,
-                                category: cat as any,
-                                loaders: m.loaders || [],
-                                versions: m.versions || [],
-                                version_name: m.version_name,
-                                date_added: new Date().toISOString(),
-                              });
-                            }}
-                          >
-                            <IconHeart filled={fav} />
-                          </button>
-                        );
-                      })()}
+                  </Show>
+                  <div class="inst-ledger-ico">
+                    <Show when={resolveIconUrl(mod as any)} fallback={
+                      <span class="side-icon" style="width:16px;height:16px">{(mod as any).category === "resourcepack" ? <IconShirt /> : (mod as any).category === "shader" ? <IconWand /> : <IconCube />}</span>
+                    }>
+                      <img
+                        src={resolveIconUrl(mod as any)!}
+                        alt=""
+                        draggable={false}
+                        onError={(e) => {
+                          const fallback = (mod as any).icon_url;
+                          if (fallback && e.currentTarget.src !== fallback) {
+                            e.currentTarget.src = fallback;
+                          } else {
+                            e.currentTarget.style.display = "none";
+                          }
+                        }}
+                      />
                     </Show>
                   </div>
-                  <div class="mod-card-desc">{mod.description || ""}</div>
-                  <div class="mod-card-footer">
-                    <div class="mod-card-meta">
+                  <div class="inst-ledger-main">
+                    <div class="inst-ledger-top">
+                      <span class="inst-ledger-name">{mod.title || mod.filename}</span>
+                      <Show when={(mod as any).author}>
+                        <span class="inst-ledger-author">by {(mod as any).author}</span>
+                      </Show>
                       <Show when={isMod() && !isCompatible()}>
-                        <span
-                          class="mod-card-pill mod-card-pill--danger tip-below"
-                          data-tip={`Built for ${loaderTitle()}, incompatible with ${instance()?.loader.type}`}
-                        >
-                          Incompatible
-                        </span>
+                        <span class="mod-card-pill mod-card-pill--danger tip-below" data-tip={`Built for ${loaderTitle()}`}>Incompatible</span>
+                      </Show>
+                      <Show when={modUpdates().has(mod.project_id) && isCompatible()}>
+                        <span class="mod-card-pill mod-card-pill--update">Update</span>
                       </Show>
                       <Show when={!isMod()}>
                         <span class="mod-card-pill">{categoryLabel(itemCat())}</span>
-                      </Show>
-                      <Show when={vnum()}>
-                        {(v) => <span class="mod-meta-ver">{v()}</span>}
                       </Show>
                       <Show when={(mod as any).pinned}>
                         <span class="mod-card-pill tip-below" data-tip="Locked by dependency">held</span>
                       </Show>
                     </div>
-                    <div class="mod-card-actions">
-                      <Show when={modUpdates().has(mod.project_id) && isCompatible()}>
-                        <button
-                          class="btn btn--sm btn--success btn--mod-update tip-right"
-                          disabled={installedSelectMode() || isTaskQueuedOrActive(mod.project_id, instance()?.id)}
-                          data-tip={`Update to ${modUpdates().get(mod.project_id)?.latest_version_number}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleUpdateMod(mod.project_id, mod.title || mod.filename);
-                          }}
-                        >
-                          <IconArrowUp />
-                          <span>
-                            {isTaskActive(mod.project_id, instance()?.id)
-                              ? "..."
-                              : isTaskQueued(mod.project_id, instance()?.id)
-                              ? "Queued"
-                              : "Update"}
-                          </span>
-                        </button>
-                      </Show>
-                      <Show when={isMod() && !isCompatible() && mod.project_id}>
-                        <button
-                          type="button"
-                          class="btn btn--sm btn--primary btn--mod-convert tip-right"
-                          disabled={installedSelectMode() || isTaskQueuedOrActive(mod.project_id, instance()?.id)}
-                          data-tip={`Convert to ${instance()?.loader.type}`}
-                          aria-label={`Convert ${mod.title || mod.filename} to ${instance()?.loader.type}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleConvertMod(mod);
-                          }}
-                        >
-                          <IconRefresh />
-                          <span>
-                            {isTaskActive(mod.project_id, instance()?.id)
-                              ? "..."
-                              : isTaskQueued(mod.project_id, instance()?.id)
-                              ? "Queued"
-                              : "Convert"}
-                          </span>
-                        </button>
-                      </Show>
+                    <Show when={mod.description}>
+                      <div class="inst-ledger-desc">{mod.description}</div>
+                    </Show>
+                  </div>
+                  <Show when={vnum()}>
+                    {(v) => <span class="inst-ledger-meta">{v()}</span>}
+                  </Show>
+                  <div class="inst-ledger-acts">
+                    <Show when={modUpdates().has(mod.project_id) && isCompatible()}>
                       <button
-                        type="button"
-                        class="card-remove-ghost tip-right"
-                        data-tip="Remove"
-                        aria-label="Remove"
-                        disabled={installedSelectMode()}
-                        onClick={async (e) => {
+                        class="btn btn--sm btn--success btn--mod-update tip-left"
+                        disabled={installedSelectMode() || isTaskQueuedOrActive(mod.project_id, instance()?.id)}
+                        data-tip={`Update to ${modUpdates().get(mod.project_id)?.latest_version_number}`}
+                        onClick={(e) => {
                           e.stopPropagation();
-                          const inst = instance();
-                          if (!inst) return;
-                          await removeModFromInstance(inst.id, mod.id);
-                          await refetchInstances();
-                          await refetchDetail();
+                          handleUpdateMod(mod.project_id, mod.title || mod.filename);
                         }}
                       >
-                        <IconTrash />
+                        <IconArrowUp />
+                        <span>{isTaskActive(mod.project_id, instance()?.id) ? "..." : isTaskQueued(mod.project_id, instance()?.id) ? "Queued" : "Update"}</span>
                       </button>
-                      <TactileSwitch
-                        class="tactile-switch--sm"
-                        checked={mod.enabled}
-                        disabled={installedSelectMode() || (!mod.enabled && !isCompatible())}
-                        aria-label={mod.enabled ? `Disable ${itemCat()}` : `Enable ${itemCat()}`}
-                        onChange={async () => {
-                          const inst = instance();
-                          if (!inst) return;
-                          try {
-                            await toggleModInInstance(inst.id, mod.id);
-                            await refetchInstances();
-                            await refetchDetail();
-                          } catch (err: any) {
-                            showToast({
-                              title: "Cannot enable mod",
-                              message: String(err),
-                              type: "error",
-                            });
-                          }
-                        }}
-                      />
-                    </div>
+                    </Show>
+                    <button
+                      type="button"
+                      class="card-remove-ghost tip-left"
+                      data-tip="Remove"
+                      aria-label="Remove"
+                      disabled={installedSelectMode()}
+                      onClick={async (e) => {
+                        e.stopPropagation();
+                        const inst = instance();
+                        if (!inst) return;
+                        await removeModFromInstance(inst.id, mod.id);
+                        await refetchInstances();
+                        await refetchDetail();
+                      }}
+                    >
+                      <IconTrash />
+                    </button>
+                    <TactileSwitch
+                      class="tactile-switch--sm"
+                      checked={mod.enabled}
+                      disabled={installedSelectMode() || (!mod.enabled && !isCompatible())}
+                      aria-label={mod.enabled ? `Disable ${itemCat()}` : `Enable ${itemCat()}`}
+                      onChange={async () => {
+                        const inst = instance();
+                        if (!inst) return;
+                        try {
+                          await toggleModInInstance(inst.id, mod.id);
+                          await refetchInstances();
+                          await refetchDetail();
+                        } catch (err: any) {
+                          showToast({
+                            title: "Cannot enable mod",
+                            message: String(err),
+                            type: "error",
+                          });
+                        }
+                      }}
+                    />
                   </div>
                 </div>
                 );
               }}
             </For>
           </div>
+          </Show>
 
           {/* Floating delete dock — appears when in select mode */}
           <Show when={installedSelectMode()}>
@@ -3608,36 +3558,53 @@ const InstanceMods: Component = () => {
               </Show>
 
               <Show when={!(instance()?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) && !searching() && displayBrowseResults().length > 0}>
-                <div class={`inst-card-grid ${viewMode() === "compact" ? "compact" : ""}`}>
+                <div class="inst-ledger">
                 <For each={displayBrowseResults()}>
                 {(mod) => {
                   const currentCat = () => resolveItemCategory(mod, instance()?.loader?.type, browseFilter());
                   const tags = () => extractCardTags(mod.categories);
+                  const isSel = () => selectMode() && selectedItems().has(mod.project_id);
                   return (
-                  <div class={`card card--mod ${selectMode() && selectedItems().has(mod.project_id) ? "mod-item-selected" : ""}`}
-                    onClick={() => handleCardClick(mod)}>
-                    <div class="mod-card-header">
-                      <Show when={selectMode() && !isModInstalled(mod.project_id)}>
-                        <div class={`mod-card-check ${selectedItems().has(mod.project_id) ? "is-selected" : ""}`}>
-                          <Show when={selectedItems().has(mod.project_id)}>
-                            <IconCheck />
-                          </Show>
-                        </div>
+                  <div
+                    class={`inst-ledger-row ${activeInspectKey() === `browse:${mod.project_id}` ? "active-inspect" : ""} ${isSel() ? "is-selected" : ""}`}
+                    onClick={() => handleCardClick(mod)}
+                  >
+                    <Show when={selectMode() && !isModInstalled(mod.project_id)}>
+                      <div class={`mod-card-check ${selectedItems().has(mod.project_id) ? "is-selected" : ""}`}>
+                        <Show when={selectedItems().has(mod.project_id)}>
+                          <IconCheck />
+                        </Show>
+                      </div>
+                    </Show>
+                    <div class="inst-ledger-ico">
+                      <Show when={mod.icon_url} fallback={<IconBolt />}>
+                        <img src={mod.icon_url!} alt="" draggable={false} />
                       </Show>
-                      <div class="mod-card-icon">
-                        <Show when={mod.icon_url} fallback={<IconBolt />}>
-                          <img src={mod.icon_url!} />
-                        </Show>
-                      </div>
-                      <div class="mod-card-name-wrap">
-                        <div class="mod-card-name">{mod.title}</div>
+                    </div>
+                    <div class="inst-ledger-main">
+                      <div class="inst-ledger-top">
+                        <span class="inst-ledger-name">{mod.title}</span>
                         <Show when={mod.author}>
-                          <div class="mod-card-author">by {mod.author}</div>
+                          <span class="inst-ledger-author">by {mod.author}</span>
                         </Show>
                       </div>
+                      <div class="inst-ledger-desc">{mod.description}</div>
+                    </div>
+                    <Show
+                      when={browseFilter() === "all" && currentCat() !== "mod"}
+                      fallback={
+                        <Show when={tags().tag}>
+                          <span class="mod-card-pill">{tags().tag}</span>
+                        </Show>
+                      }
+                    >
+                      <span class="mod-card-pill">{categoryLabel(currentCat())}</span>
+                    </Show>
+                    <span class="inst-ledger-meta">{formatDownloads(mod.downloads)}</span>
+                    <div class="inst-ledger-acts">
                       <button
                         type="button"
-                        class={`card-fav-ghost tip-right ${isFavorite(modSource(), mod.project_id) ? "active" : ""}`}
+                        class={`card-fav-ghost tip-left ${isFavorite(modSource(), mod.project_id) ? "active" : ""}`}
                         data-tip={isFavorite(modSource(), mod.project_id) ? "Unfavorite" : "Favorite"}
                         aria-label="Toggle favorite"
                         onClick={(e) => {
@@ -3662,45 +3629,21 @@ const InstanceMods: Component = () => {
                       >
                         <IconHeart filled={isFavorite(modSource(), mod.project_id)} />
                       </button>
-                    </div>
-                    <div class="mod-card-desc">{mod.description}</div>
-                    <div class="mod-card-footer">
-                      <div class="mod-card-meta">
-                        <Show
-                          when={browseFilter() === "all" && currentCat() !== "mod"}
-                          fallback={
-                            <Show when={tags().tag}>
-                              <span class="mod-card-pill">{tags().tag}</span>
-                            </Show>
-                          }
+                      <Show when={isModInstalled(mod.project_id)}>
+                        <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Installed</span>
+                      </Show>
+                      <Show when={!isModInstalled(mod.project_id) && !selectMode()}>
+                        <button
+                          class="btn btn--sm btn--primary"
+                          disabled={isTaskQueuedOrActive(mod.project_id, instance()?.id)}
+                          onClick={(e) => { e.stopPropagation(); handleCardInstall(mod); }}
                         >
-                          <span class="mod-card-pill">{categoryLabel(currentCat())}</span>
-                        </Show>
-                        <span class="mod-meta-stat"><IconDownload /> {formatDownloads(mod.downloads)}</span>
-                        <Show when={mod.client_side === "required" || mod.client_side === "optional"}>
-                          <span class="side-icon" data-tip={`Client: ${mod.client_side}`}><IconMonitor /></span>
-                        </Show>
-                        <Show when={mod.server_side === "required" || mod.server_side === "optional"}>
-                          <span class="side-icon" data-tip={`Server: ${mod.server_side}`}><IconGlobe /></span>
-                        </Show>
-                      </div>
-                      <div class="mod-card-actions">
-                        <Show when={isModInstalled(mod.project_id)}>
-                          <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Installed</span>
-                        </Show>
-                        <Show when={!isModInstalled(mod.project_id) && !selectMode()}>
-                          <button
-                            class="btn btn--sm btn--primary"
-                            disabled={isTaskQueuedOrActive(mod.project_id, instance()?.id)}
-                            onClick={(e) => { e.stopPropagation(); handleCardInstall(mod); }}
-                          >
-                            <Show when={!isTaskQueuedOrActive(mod.project_id, instance()?.id)}>
-                              <IconPlus />
-                            </Show>
-                            <span>{isTaskActive(mod.project_id, instance()?.id) ? "..." : isTaskQueued(mod.project_id, instance()?.id) ? "Queued" : "Install"}</span>
-                          </button>
-                        </Show>
-                      </div>
+                          <Show when={!isTaskQueuedOrActive(mod.project_id, instance()?.id)}>
+                            <IconPlus />
+                          </Show>
+                          <span>{isTaskActive(mod.project_id, instance()?.id) ? "..." : isTaskQueued(mod.project_id, instance()?.id) ? "Queued" : "Install"}</span>
+                        </button>
+                      </Show>
                     </div>
                   </div>
                   );
@@ -3750,7 +3693,7 @@ const InstanceMods: Component = () => {
             </Show>
 
             <Show when={instanceFavorites().length > 0}>
-              <div class={`inst-card-grid ${viewMode() === "compact" ? "compact" : ""}`}>
+              <div class="inst-ledger">
                 <For each={pagedFavorites()}>
                   {(fav) => {
                     const compat = checkFavCompatibility(fav);
@@ -3759,46 +3702,52 @@ const InstanceMods: Component = () => {
 
                     return (
                       <div
-                        class="card card--mod"
-                        style={{
-                          opacity: compat.compatible ? "1" : "0.6",
-                          cursor: "pointer",
-                        }}
+                        class={`inst-ledger-row ${activeInspectKey() === `fav:${fav.id}` ? "active-inspect" : ""} ${!compat.compatible ? "is-disabled" : ""}`}
                         onClick={() => handleFavoriteCardClick(fav)}
                       >
-                        <div class="mod-card-header">
-                          <div class="mod-card-icon">
-                            <Show
-                              when={fav.local_icon_path ? (resolveAssetUrl(fav.local_icon_path) || fav.icon_url) : fav.icon_url}
-                              fallback={
-                                <span class="side-icon" style="width:18px;height:18px">
-                                  {fav.category === "resourcepack" ? <IconShirt /> : fav.category === "shader" ? <IconWand /> : <IconCube />}
-                                </span>
-                              }
-                            >
-                              <img
-                                src={(fav.local_icon_path ? (resolveAssetUrl(fav.local_icon_path) || fav.icon_url) : fav.icon_url)!}
-                                alt=""
-                                draggable={false}
-                                onError={(e) => {
-                                  if (fav.icon_url && e.currentTarget.src !== fav.icon_url) {
-                                    e.currentTarget.src = fav.icon_url;
-                                  } else {
-                                    e.currentTarget.style.display = "none";
-                                  }
-                                }}
-                              />
-                            </Show>
-                          </div>
-                          <div class="mod-card-name-wrap">
-                            <div class="mod-card-name">{fav.title}</div>
+                        <div class="inst-ledger-ico">
+                          <Show
+                            when={fav.local_icon_path ? (resolveAssetUrl(fav.local_icon_path) || fav.icon_url) : fav.icon_url}
+                            fallback={
+                              <span class="side-icon" style="width:16px;height:16px">
+                                {fav.category === "resourcepack" ? <IconShirt /> : fav.category === "shader" ? <IconWand /> : <IconCube />}
+                              </span>
+                            }
+                          >
+                            <img
+                              src={(fav.local_icon_path ? (resolveAssetUrl(fav.local_icon_path) || fav.icon_url) : fav.icon_url)!}
+                              alt=""
+                              draggable={false}
+                              onError={(e) => {
+                                if (fav.icon_url && e.currentTarget.src !== fav.icon_url) {
+                                  e.currentTarget.src = fav.icon_url;
+                                } else {
+                                  e.currentTarget.style.display = "none";
+                                }
+                              }}
+                            />
+                          </Show>
+                        </div>
+                        <div class="inst-ledger-main">
+                          <div class="inst-ledger-top">
+                            <span class="inst-ledger-name">{fav.title}</span>
                             <Show when={fav.author}>
-                              <div class="mod-card-author">by {fav.author}</div>
+                              <span class="inst-ledger-author">by {fav.author}</span>
+                            </Show>
+                            <Show when={!compat.compatible && compat.reason}>
+                              <span class="mod-card-pill mod-card-pill--danger">{compat.reason}</span>
                             </Show>
                           </div>
+                          <div class="inst-ledger-desc">{fav.description}</div>
+                        </div>
+                        <span class={`mod-card-pill ${fav.platform === "modrinth" ? "mod-card-pill--mr" : "mod-card-pill--cf"}`}>
+                          {fav.platform === "modrinth" ? "MR" : "CF"}
+                        </span>
+                        <span class="mod-card-pill">{categoryLabel(fav.category)}</span>
+                        <div class="inst-ledger-acts">
                           <button
                             type="button"
-                            class={`card-fav-ghost tip-right ${isFavorite(fav.platform, fav.project_id) ? "active" : ""}`}
+                            class={`card-fav-ghost tip-left ${isFavorite(fav.platform, fav.project_id) ? "active" : ""}`}
                             data-tip={isFavorite(fav.platform, fav.project_id) ? "Unfavorite" : "Favorite"}
                             aria-label="Toggle favorite"
                             onClick={(e) => {
@@ -3808,44 +3757,30 @@ const InstanceMods: Component = () => {
                           >
                             <IconHeart filled={isFavorite(fav.platform, fav.project_id)} />
                           </button>
-                        </div>
-                        <div class="mod-card-desc">{fav.description}</div>
-                        <div class="mod-card-footer">
-                          <div class="mod-card-meta">
-                            <span class={`mod-card-pill ${fav.platform === "modrinth" ? "mod-card-pill--mr" : "mod-card-pill--cf"}`}>
-                              {fav.platform === "modrinth" ? "MR" : "CF"}
-                            </span>
-                            <span class="mod-card-pill">{categoryLabel(fav.category)}</span>
-                            <Show when={!compat.compatible && compat.reason}>
-                              <span class="mod-card-pill mod-card-pill--danger">{compat.reason}</span>
-                            </Show>
-                          </div>
-                          <div class="mod-card-actions">
-                            <Show when={installed}>
-                              <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Installed</span>
-                            </Show>
-                            <Show when={!installed}>
-                              <button
-                                class="btn btn--sm btn--primary"
-                                disabled={isQueuedOrActive || !compat.compatible}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleInstallFavorite(fav);
-                                }}
-                              >
-                                <Show when={!isQueuedOrActive}>
-                                  <IconPlus />
-                                </Show>
-                                <span>
-                                  {isTaskActive(fav.project_id, instance()?.id)
-                                    ? "..."
-                                    : isTaskQueued(fav.project_id, instance()?.id)
-                                    ? "Queued"
-                                    : "Install"}
-                                </span>
-                              </button>
-                            </Show>
-                          </div>
+                          <Show when={installed}>
+                            <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Installed</span>
+                          </Show>
+                          <Show when={!installed}>
+                            <button
+                              class="btn btn--sm btn--primary"
+                              disabled={isQueuedOrActive || !compat.compatible}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleInstallFavorite(fav);
+                              }}
+                            >
+                              <Show when={!isQueuedOrActive}>
+                                <IconPlus />
+                              </Show>
+                              <span>
+                                {isTaskActive(fav.project_id, instance()?.id)
+                                  ? "..."
+                                  : isTaskQueued(fav.project_id, instance()?.id)
+                                  ? "Queued"
+                                  : "Install"}
+                              </span>
+                            </button>
+                          </Show>
                         </div>
                       </div>
                     );
@@ -3855,6 +3790,53 @@ const InstanceMods: Component = () => {
             </Show>
           </div>
         </Show>
+          </div>{/* /.inst-ledger-col */}
+
+          {/* ═══ LIVE RIGHT-SIDE INSPECTOR PANEL ═══ */}
+          <ModInspector
+            item={inspectedContent()}
+            instanceId={instance()?.id ?? ""}
+            loader={instance()?.loader?.type ?? ""}
+            gameVersion={instance()?.game_version ?? ""}
+            companionVersion={instance()?.companion_version || (instanceDetail() as any)?.companion_version}
+            companionEnabled={instance()?.companion_enabled}
+            busy={(() => {
+              const cur = inspectedContent();
+              if (!cur || cur.kind !== "mod") return false;
+              return isTaskQueuedOrActive(cur.mod.project_id, instance()?.id);
+            })()}
+            onInstall={(mod, version) => {
+              if (version) {
+                handleInstallMod(mod, version.id);
+              } else {
+                handleCardInstall(mod);
+              }
+            }}
+            onToggleInstalled={async (mod) => {
+              const inst = instance();
+              if (!inst) return;
+              try {
+                await toggleModInInstance(inst.id, mod.id);
+                await refetchInstances();
+                await refetchDetail();
+              } catch (err: any) {
+                showToast({ title: "Cannot toggle mod", message: String(err), type: "error" });
+              }
+            }}
+            onRemoveInstalled={async (mod) => {
+              const inst = instance();
+              if (!inst) return;
+              await removeModFromInstance(inst.id, mod.id);
+              await refetchInstances();
+              await refetchDetail();
+            }}
+            onUpdateInstalled={handleUpdateMod}
+            onConvertInstalled={handleConvertMod}
+            onCompanionChanged={async () => {
+              await refetchInstances();
+              await refetchDetail();
+            }}
+          />
         </div>
       </Show>
 
@@ -4293,40 +4275,6 @@ const InstanceMods: Component = () => {
 
       </div>{/* /.inst-studio-canvas */}
 
-      {/* Detail overlay. Rendered at screen root so it displays over any active tab (Installed, Browse, Files). */}
-      <ModDetailModal
-        mod={detailMod()}
-        source={detailModSource()}
-        loader={instance()?.loader?.type ?? ""}
-        gameVersion={instance()?.game_version ?? ""}
-        category={detailMod() ? ((detailMod() as any)?.category || resolveItemCategory(detailMod(), instance()?.loader?.type, browseFilter())) : "mod"}
-        loaders={detailMod() ? extractLoaders(detailMod()!.categories) : []}
-        installedVersionId={instanceMods().find((m: any) => m.project_id === detailMod()?.project_id)?.version_id}
-        busy={isTaskQueuedOrActive(detailMod()?.project_id || "", instance()?.id)}
-        onClose={() => setDetailMod(null)}
-        onInstall={(v) => {
-          const m = detailMod();
-          if (!m) return;
-          setDetailMod(null);
-          handleInstallMod(m, v.id);
-        }}
-      />
-
-      {/* Vermeil Companion Mod detail and reinstall modal */}
-      <CompanionDetailModal
-        instanceId={instance()?.id ?? ""}
-        gameVersion={instance()?.game_version ?? ""}
-        loader={instance()?.loader?.type ?? ""}
-        companionVersion={instance()?.companion_version || (instanceDetail() as any)?.companion_version}
-        companionEnabled={instance()?.companion_enabled}
-        isOpen={companionModalOpen()}
-        onClose={() => setCompanionModalOpen(false)}
-        onChanged={async () => {
-          await refetchInstances();
-          await refetchDetail();
-        }}
-      />
-
       {/* Compatibility Confirmation Modal */}
       <Show when={incompatiblePrompt()}>
         {(prompt) => (
@@ -4444,7 +4392,7 @@ const InstanceMods: Component = () => {
                   onClick={() => {
                     const p = prompt();
                     setIncompatiblePrompt(null);
-                    setDetailMod(p.mod);
+                    setSelectedInspectKey(`browse:${p.mod.project_id}`);
                   }}
                 >
                   Browse All Versions
