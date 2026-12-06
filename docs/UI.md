@@ -38,21 +38,21 @@ Ten modules, combined by Vite. Import order in `index.tsx` matters — earlier f
 | `logs.css` | Log viewer, Home continue/news grids, article reader |
 | `notifications.css` | Toasts, install-progress popup, dependency-issues modal, mod-card tags, update banner |
 | `modals.css` | Crash modal, onboarding wizard, Java chooser |
-| `screens.css` | Skins + 3D canvas, account cards, download-history cards, modpack pagination |
-| `dock.css` | Floating dock: pills, center action, pin row |
+| `screens.css` | Home 2-stage console, Library cartridges, Skins 3D studio, Account, Downloads ledger, Setup/Import workbenches, Settings, Modpacks |
+| `dock.css` | Smoked-glass floating dock, pop-up mechanical keycaps, center CTA glint, pagination bar, pin shelf, selection dock |
 | `splash.css` | Boot splash (cube + wordmark + progress bar) |
-| `themes.css` | 6-Theme Engine token overrides, dynamic colorway swaps, GPU theme transitions |
+| `themes.css` | 6-Theme Engine token overrides (`Aurora`, `Jade`, `Ember`, `Graphite`, `Abyss`, `Amethyst`), dynamic colorway swaps |
 
-## Design language
+## Design language: Obsidian Studio
 
 Defined entirely as tokens in `base.css :root` — reference `var(--token)`, never literals. Summary:
 
-- **Sharp edges.** All `--radius-*` are `0`. Keep referencing the tokens so radius can return cohesively later.
-- **Flat surfaces, hairline borders.** Depth from contrast + one shadow scale. Legacy Dungeons bevel tokens resolve to `none`.
-- **Dark gray + 6 Color Themes.** Surface ramp paired with dynamic `--accent` palettes: **Neon Aurora** (Default `#8b5cf6`), **Emerald** (`#00C878`), **Inferno** (`#ff6500`), **Stealth** (`#e5e7eb`), **Deep Ocean** (`#0066ff`), and **Void** (`#c026ff`). Foreground icons and text on accent surfaces strictly use `--accent-contrast` (`#ffffff` for vibrant themes, `#0b0a10` for Stealth), ensuring high-contrast legibility across all themes.
-- **Tactile Bento Design System:** Vermeil uses its own custom **Tactile Bento** design system. Features modular Bento grid panels (`.bento-card`, `.card-gamemode-section`), distinct category tag badge tints (`.tag-settings-*`), sunken recessed wells (`.card-section-body`, `#0f0e13`), interactive setting plates (`.setting-row` with 3px left border), and square checkboxes (`.check.check--lg`).
-- **3D Tactile Buttons & Controls (3-Stage Mechanical Press Physics):** Interactive controls (`.btn`, `.tab`, `.choice-btn`, `.settings-shelf-btn`, `.tactile-switch::after`, `.slider::-webkit-slider-thumb`) feature physical 3D mechanical extrusion. At rest (`translateY(0)`), controls sit raised with a solid 3px bottom shelf (`--btn-depth-neutral`, `--btn-depth-primary`, `--btn-depth-danger`) and top specular rim light (`--accent-rim`, `--danger-rim`). On hover (`:hover`), the control depresses 1px down (`translateY(1px)`) while preserving a solid 2px mechanical shelf (`--btn-depth-*-pressed`) and subtle brightness lift (`filter: brightness(1.08)`). Depth never collapses to zero on hover. On click-down (`:active`), it bottoms out flush against the chassis (`translateY(3px)` with `box-shadow: 0 0 0 transparent;`), delivering a crisp, physical tactile click.
-- **No ornament.** `.panel--bracketed` is a no-op (`display:none`).
+- **Tight machined hardware radii.** `--radius-xs` (`5px`), `--radius-sm` (`7px`), `--radius-md` (`11px`), `--radius-lg` (`14px`). Crisp and structured — never bubbly pill-slop, never harsh `0px` edges.
+- **Matte obsidian surfaces, hairline borders, dot-matrix stages.** Depth comes from calibrated dark surface contrast (`--surface-base` `#0d0d12` → `--surface-sunken` `#09090e` → `--surface-panel` `#15151c` → `--surface-raised` `#1c1c26`), `1px solid var(--border)` hairlines, and subtle `24×24px` technical dot matrices over uniform `--surface-base` on 3D stages (Home, Skins). Never paint wide low-alpha radial/vertical gradient washes over `--surface-base` (prevents 8-bit WebView2 Mach banding).
+- **6 Calibrated Themes:** **Aurora** (`#8270f5`, default), **Jade** (`#35b080`), **Ember** (`#dc7848`), **Graphite** (`#ccd3de`), **Abyss** (`#5595f2`), and **Amethyst** (`#ba74e3`) — keyed on stable theme IDs (`neon-aurora`, `emerald`, `inferno`, `stealth`, `deep-ocean`, `void`). Foreground icons and text on accent surfaces strictly use `--accent-contrast` (`#ffffff` on chromatic themes, `#0b0a10` on Graphite).
+- **Corner-Safe Inset Outlines:** Rounded interactive cards with child artwork (`.cartridge`, `.sw-tile`, `.setup-loader-tile`, `.imp-source-tile`) use `outline: 1.5px solid <opaque color>; outline-offset: -1.5px; border-color: transparent;` on hover/selected states so Chromium clipping never thins curved corners.
+- **Flush-Bottom Locked Workbenches:** Multi-column setup/import screens (`CreateCustom`, `ImportInstance`) use a unified `.setup-workbench` panel paired with a full-height summary dock (`grid-template-rows: minmax(0, 1fr)`) so both columns share identical top/bottom baselines and long content lists (like scanned Share Code mods) scroll internally.
+- **3D Tactile Buttons & Keycaps (3-Stage Mechanical Press Physics):** Interactive action controls (`.btn`, `.tab`, `.choice-btn`, `.settings-shelf-btn`, `.dock-key`, `.tactile-switch::after`, `.slider::-webkit-slider-thumb`) feature physical 3D mechanical extrusion. At rest (`translateY(0)`), controls sit raised with a solid 3px bottom shelf (`--btn-depth-neutral`, `--btn-depth-primary`, `--btn-depth-danger`) and top specular rim light (`--accent-rim`, `--danger-rim`). On hover (`:hover`), the control depresses 1px down (`translateY(1px)`) while preserving a solid 2px mechanical shelf (`--btn-depth-*-pressed`) and subtle brightness lift (`filter: brightness(1.08)`). Depth never collapses to zero on hover. On click-down (`:active`), it bottoms out flush against the chassis (`translateY(3px)` with `box-shadow: 0 0 0 transparent;`).
 - **Fonts:** Native system font stacks (`--font-display`, `--font`, `--font-mono`) for zero network dependency and zero layout shift.
 
 Token groups (see `base.css` for values): surfaces (`--surface-*`, `--surface-raised-hover`), borders (`--border*`), text (`--text*`, `--text-bright`), accent (`--accent*`, `--accent-contrast`, `--accent-glow`), semantic state (`--danger/warn/success/info` + `*-soft`), type scale (`--fs-*`, `--fw-*`), spacing (`--space-0..8`, 4px scale), control heights (`--control-height-*`), card tracks (`--card-track`, `--card-track-compact`), button depth (`--btn-depth-neutral`, `--btn-depth-primary`, `--btn-depth-danger`, `*-pressed`, `--accent-rim`, `--accent-shelf`, `--danger-shelf`), shadows (`--shadow-depth`, `--accent-shadow`, `--danger-shadow`), loader/source brand hues, plus compatibility aliases (`--warning`, `--text-main`, `--text-subtle`, `--text-dim`, `--border-subtle`, `--surface-active`).
@@ -72,25 +72,19 @@ Token groups (see `base.css` for values): surfaces (`--surface-*`, `--surface-ra
 | Panel | `.panel` | `--sunken`. (`--bracketed` is a no-op) |
 | Toggle | `.toggle` (+ `.on`) | two-half plate + thumb |
 
-> Mod and instance cards are now `.card .card--mod` / `.card .card--inst`. Their `.mod-card-*` and `.inst-card-*` sub-elements are **not** legacy — they're layout helpers that compose inside the canonical card, the same way `.card-body`/`.card-title` do. Keep using them.
->
-> Legacy containers still in markup: `.dl-item` (Downloads), `.account-card` (Account), `.add-card` (Library), plus `.install-btn`, `.choice-btn`, `.page-nav-btn`, `.field-input`. **New code uses the canonical classes above**; migrate legacy markup when you touch it.
->
-> Already removed: `.inst-card`, `.mod-card`, `.mp-card`, `.inst-name`, `.inst-meta`, `.ctx-badge`, `.src-tab`/`.ctx-tab`/`.content-cat`/`.content-mode`, `.btn-accent`, `.btn-ghost`, `.control-select`, `.search-input`.
->
-> Known duplicate: `.account-card` is defined in both `components.css` and `screens.css`; the `screens.css` copy wins on import order. Consolidate when Account is next touched.
+> Mod and instance cards use `.card .card--mod` / `.cartridge` / `.card .card--inst`. Their sub-elements compose inside the canonical card tokens. Downloads uses the structured `.dl-ledger` / `.dl-row` transfer table, and Setup/Import screens share `.setup-workbench` / `.setup-band` / `.setup-summary-card`.
 
 ## UI Restraint & Affordance Rules: The Necessity Test
 
 Before adding, restyling, or modifying any interactive element (button, badge, tag, checkbox, or border), evaluate the **Necessity Test**:
 
 ### 1. The Single Affordance Rule (No Redundant Cues)
-- **Never stack redundant affordances.** If an interactive card or plate already communicates its active/selected state through a colored outline, a 3px left border, and a tinted background plate, **do NOT add a floating checkmark icon or checkbox to it**.
-- Multiple simultaneous selection cues (e.g. colored border + colored background + corner checkmark square + active badge) look noisy, cluttered, and amateur. One clear, tactile affordance is superior.
+- **Never stack redundant affordances.** If an interactive card or plate already communicates its active/selected state through a colored `1.5px` inset outline and tinted surface, **do NOT add a floating checkmark icon or checkbox to it**.
+- Multiple simultaneous selection cues (e.g. colored outline + colored background + corner checkmark square + active badge) look noisy, cluttered, and amateur. One clear, tactile affordance is superior.
 
 ### 2. Semantic Alignment: Radio Tabs vs. Checkboxes
-- **Mutually Exclusive Choices (1-of-N)**: e.g., choosing Modrinth vs CurseForge archive import format, or choosing a loader in Create Custom.
-  - **Pattern**: Card or tab highlight (`.selected`, 3px colored left border, tinted background plate).
+- **Mutually Exclusive Choices (1-of-N)**: e.g., choosing Modrinth vs CurseForge vs Share Code import format, or choosing a loader in Custom Setup.
+  - **Pattern**: Flat radio card or segmented control (`.selected` / `.active` with corner-safe `1.5px` inset outline and subtle surface tint).
   - **Rule**: **NEVER put a square checkbox (`.check`, `<IconCheck>`) on a single-select card.** Checkboxes universally signify multi-select (toggling independent options on/off). Using a checkbox on mutually exclusive options is a semantic violation that confuses users.
 - **Multi-Selection (0-to-N)**: e.g., bulk selecting mods in `InstanceMods.tsx`, selecting up to 6 pinned instances in `PinInstancesModal.tsx`.
   - **Pattern**: Dedicated square checkbox (`.check.check--lg`), placed cleanly in an aligned column with dedicated gutter spacing away from text and badges.
@@ -115,14 +109,14 @@ Before adding, restyling, or modifying any interactive element (button, badge, t
 - Always resolve the runtime version dynamically from Tauri using `getVersion` from `@tauri-apps/api/app` wrapped in SolidJS `createResource` (`const [appVersion] = createResource(getVersion);`).
 - This guarantees all onboarding wizard headers, status pills, and about dialogs stay perfectly synchronized with releases without manual edits to `.tsx` components.
 
-### 7. Stay Within the Theme Without Overdoing It (Boring over Clever)
-- Stay strictly within the Tactile Bento palette: sharp corners (`border-radius: 0`), chunky 3D buttons (`--btn-depth`, `--btn-depth-strong`), 3px left border on active plates, and recessed `#0f0e13` wells.
-- Do not invent novel decorative doodads, corner ribbons, or extra container wrappers. Clean, tactile, and restrained beats busy and cluttered every time.
+### 7. Stay Within Obsidian Studio Without Overdoing It (Boring over Clever)
+- Stay strictly within the Obsidian Studio palette: tight hardware radii (`--radius-xs..lg`), chunky 3D keycap buttons (`--btn-depth-*`), corner-safe `1.5px` inset outlines on active cards, hairline borders, and recessed `--surface-sunken` wells.
+- Do not invent novel decorative doodads, corner ribbons, wide low-alpha radial washes (which cause 8-bit Mach banding), or extra container wrappers. Clean, tactile, and restrained beats busy and cluttered every time.
 
 ### 8. Tactile Tooltips (`data-tip`) & The Prohibition of Native `title`
 - **NEVER use the native HTML `title="..."` attribute anywhere.** Native `title` triggers the browser/OS default tooltip popup (e.g. Windows white-bordered black boxes with sluggish hover delay) that completely clashes with Vermeil's tactile design.
 - **ALWAYS use Vermeil's tactile tooltip system with `data-tip="..."`.**
-  - **Styles & Mechanics**: Defined in `src/styles/layout.css` on `[data-tip]`. Features sharp corners (`border-radius: 0`), dark surface (`var(--surface-panel)`), 1px border (`var(--border-strong)`), 2.5px purple accent left edge (`border-left: 2.5px solid var(--accent)`), and deep drop shadow (`box-shadow: 0 4px 16px rgba(0,0,0,0.65)`).
+  - **Styles & Mechanics**: Defined in `src/styles/layout.css` on `[data-tip]`. Features tight hardware radius (`var(--radius-xs)`), dark surface (`var(--surface-panel)`), 1px border (`var(--border-strong)`), and deep drop shadow (`box-shadow: 0 4px 16px rgba(0,0,0,0.65)`).
   - **Positioning Classes**:
     - Default (centered above element): `data-tip="..."`
     - Below element: `class="... tip-below" data-tip="..."`
@@ -149,9 +143,9 @@ Before adding, restyling, or modifying any interactive element (button, badge, t
 
 ## Global state (`App.tsx`)
 
-Module-level signals, exported with their setters and imported where needed. Resources: `instances`, `account`. Signals: `activeScreen`, `activeInstanceId`, `initialInstanceTab`, `gameRunning`, `pinnedInstanceIds`, `pinSelectorOpen`, `activeSkinUrl`, `activeOfflineSkin`, `offlineDummyVariant`, `gameLogs`, `downloads`, `activeDownloadsCount`, `dockHidden`, `paginationState`, `scrollModeActive`, `offline`, `updateAvailable`.
+Module-level signals, exported with their setters and imported where needed. Resources: `instances`, `account`. Signals: `activeScreen`, `activeInstanceId`, `initialInstanceTab`, `gameRunning`, `pinnedInstanceIds`, `pinSelectorOpen`, `activeSkinUrl`, `activeOfflineSkin`, `offlineDummyVariant`, `gameLogs`, `downloads`, `activeDownloadCount`, `dockHidden`, `dockPagination`, `paginationPosition`, `paginationScrollMode`, `offline`, `updateAvailable`.
 
-Helpers: `appendGameLog`/`clearGameLogs`/`gameLogsFor`, `trackDownload`/`completeDownload`/`failDownload`, `startBulkBatch`/`endBulkBatch`, `refreshPinnedInstanceIds`, `refreshActiveSkin`, `ensureAccountOrPrompt`, `setPaginationState`, `clearPaginationState`.
+Helpers: `appendGameLog`/`clearGameLogs`/`gameLogsFor`, `trackDownload`/`completeDownload`/`failDownload`, `startBulkBatch`/`endBulkBatch`, `refreshPinnedInstanceIds`, `refreshActiveSkin`, `ensureAccountOrPrompt`, `setDockPagination`. Secondary lazy screens are preloaded on idle frames via `prefetchSecondaryScreens()` after window reveal, and `.main`/`.content` receive direct `.screen-${activeScreen()}` classes for O(1) layout rules.
 
 ## Screens (`screens/`)
 
@@ -159,22 +153,20 @@ Routing is `<Show when={activeScreen() === "name"}>` in `App.tsx`; switch via `s
 
 | Screen | File | Purpose |
 |--------|------|---------|
-| home | `Home.tsx` | Hero Hub: 3D character stage, local session stats plate, Continue world session station, Mojang Java news + reader |
-| library | `Library.tsx` | Dual-shelf instance library (Pinned shelf + All Instances), category filters (`All`, `Modded`, `Vanilla`, `Pinned`), batch selection & parallel deletion |
+| home | `Home.tsx` | Two-Stage Full-Viewport Console: Stage 1 Launch Stage (3D character, local telemetry, 4-column split-cassette switcher, dot-matrix + embers) ↔ Stage 2 exact-fit 16:10 Mojang Java News Deck + reader, connected by edge horizon filament cues |
+| library | `Library.tsx` | Dual-shelf cartridge library (Pinned shelf + All Instances), category filters (`All`, `Modded`, `Vanilla`, `Pinned`), batch selection & parallel deletion |
 | mods | `InstanceMods.tsx` | One instance: Content / Browse / Files / Worlds / Logs tabs (large file) |
-| settings | `Settings.tsx` | 6 tabs: All / General / Resources / Instance Defaults / Keybinds / About (Stable & Experimental release channel switcher, Java, GC presets, storage cleanup) |
+| settings | `Settings.tsx` | 6 tabs: All / General / Resources / Instance Defaults / Keybinds / About (Stable & Experimental release channel switcher, Java, GC presets, storage cleanup, 6 Obsidian Studio themes) |
 | account | `Account.tsx` | Account vault (Microsoft sign-in & offline profiles) + Google Drive Settings Sync (`drive.appdata` backup/restore, Sign Out vs. Disconnect) |
-| skins | `Skins.tsx` | 3D Character Studio unlocked for Microsoft & offline/guest accounts: WebGL model, 2-tone CAD mannequin dummy skins (`Classic` & `Slim`), Wardrobe with Crafty.gg sync, custom cape designer |
-| downloads | `Downloads.tsx` | Persistent download history |
+| skins | `Skins.tsx` | Full-bleed Open Locker 3D Character Studio (`24×24px` dot-matrix backdrop, WebGL model, dummy mannequins, Crafty.gg wardrobe sync, custom cape editor) |
+| downloads | `Downloads.tsx` | Transfer Manager & 5-column Structured Transfer Ledger with instant search, flat segmented category filters, conditional active/queue panel, and clickable instance links |
 | (logs window) | `LogsPopout.tsx` | Standalone log viewer rendered when window label is `logs` |
 
-### Home screen Hero Hub & Local Session Stats
-The top section of `Home.tsx` features:
-- **3D Character Stage (`CharacterStage.tsx`)**: Interactive WebGL character rendering the active player skin with an ambient idle look-around and walk cycle. Pauses automatically during gameplay (`gameRunning()`).
-- **Local Session Stats Plate**: Displays active account status, instance count, total local playtime, and last active timestamp. **Privacy contract**: All metrics are computed strictly locally from on-disk `instance.json` files (`total_play_seconds`, `last_played`). Vermeil transmits zero telemetry or analytics over the network.
-- **Continue Session Station**: Featured Hero card for the most recently played world with quick-launch play action, plus secondary quick-launch slots.
+### Home Screen Two-Stage Console
+- **Stage 1 — Launch Stage (`CharacterStage.tsx` + `lib/embers.ts`)**: Interactive WebGL character over a `24×24px` dot-matrix backdrop with floating embers (pauses during gameplay), local session stats computed strictly on-disk (`instance.json`), and a scrollbar-free 4-column Architectural Split Cassette switcher (`All Recent`, `Worlds`, `Servers`).
+- **Stage 2 — News Deck**: Auto-measured via `ResizeObserver` to fit exact 16:10 landscape cards per viewport without clipping or extra scroll room, syncing pagination to the floating dock only while on Stage 2.
 
-**Create/import pseudo-screens** (rendered in content area, Escape closes): `create-choose` (`CreateChoose.tsx`), `create-custom` (`CreateCustom.tsx`), `create-modpack` (`BrowseModpacks.tsx`), `create-import` (`ImportInstance.tsx`).
+**Create/import pseudo-screens** (rendered in content area, Escape closes): `create-choose` (`CreateChoose.tsx`), `create-custom` (`CreateCustom.tsx`, flush-bottom banded workbench), `create-modpack` (`BrowseModpacks.tsx`), `create-import` (`ImportInstance.tsx`, flush-bottom workbench with locked internal-scroll Share Code inspector).
 
 ## Modals (`modals/` + a few in `components/`)
 
@@ -186,7 +178,7 @@ Mounted at App level, controlled by signal. `OnboardingWizard`, `PinInstancesMod
 
 ## Components (`components/`)
 
-`FloatingDock` (bottom nav: nav pills + state-aware center play/stop/create + pin row — **this is the nav, there is no Sidebar**), `PaginationDock` (multi-position pagination island with page stepping, position modes [bottom, left, right], and global mouse wheel scroll mode), `Titlebar` (window controls, logo, title, account pill), `Dropdown` (styled select), `ModVersionPicker` (version list for one project, Portal-based panel), `Icons` (all SVGs), `PlayerHead`/`SkinAvatar`/`CapeChipThumb` (skin/cape renders), `PageSlider`, `JavaPathInput`, `KeybindCapture`, `ResizeHandles`, `Splash`, plus the modal/toast components listed above.
+`FloatingDock` (smoked-glass bottom nav with pop-up mechanical keycaps, GPU-glinted center `+`/`Stop` keycap, live downloads wing, integrated pagination bar with bottom/left/right placement & global scroll mode, and Ctrl+P pin shelf — **this is the nav, there is no Sidebar**), `Titlebar` (window controls, brand logo, centered route title, account pill + popover elevated at `z-index: 500/1600`), `Dropdown` (styled select), `ModVersionPicker` (version list for one project, Portal-based panel), `Icons` (all SVGs), `PlayerHead`/`SkinAvatar`/`CapeChipThumb` (skin/cape renders), `PageSlider`, `JavaPathInput`, `KeybindCapture`, `ResizeHandles`, `Splash`, plus the modal/toast components listed above.
 
 ### Mod detail overlay (Browse)
 
@@ -205,7 +197,7 @@ The version list inside it renders **inline**, not in a floating `<Portal>` pane
 - **External links:** `openUrl()` from `@tauri-apps/plugin-opener` — never `window.open()`/`<a href>`. (A global click interceptor in `index.tsx` handles rendered HTML.)
 - **Naming:** components/screens/modals `PascalCase`; helpers/services `camelCase`; CSS classes `kebab-case`.
 - **Inline `style=`** is fine for true one-offs; promote to a class once reused. Don't hardcode colors/sizes — use tokens.
-- **Animations:** reuse `fadeIn 0.15s ease`. Anything longer or more elaborate (e.g. the `mod-detail-pop` expand) needs a `@media (prefers-reduced-motion: reduce)` opt-out. **Empty states:** a helper card explaining the emptiness. **Errors:** toasts (`type:"error"`). **Loading:** `<Show>` with a muted "Loading…" fallback, no skeletons.
+- **Animations:** Screen mounts use `screenFadeIn 0.08s ease-out` (opacity-only, no transform layer stall); modals use `fadeIn 0.15s ease`. Anything longer or more elaborate needs a `@media (prefers-reduced-motion: reduce)` opt-out. **Empty states:** a clean helper card explaining the emptiness. **Errors:** toasts (`type:"error"`). **Loading:** `<Show>` with a muted "Loading…" fallback, no skeletons.
 
 ## Keybinds
 

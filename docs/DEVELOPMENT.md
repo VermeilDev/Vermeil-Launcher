@@ -69,7 +69,7 @@ Read the following documentation files in this repository to understand the
 architecture, coding standards, and design system:
 
 1. docs/DEVELOPMENT.md — Project architecture, build system, verification gates
-2. docs/UI.md — Tactile Bento design system, CSS tokens, theme engine
+2. docs/UI.md — Obsidian Studio design system, CSS tokens, theme engine
 
 Then generate AI configuration files for this platform so these standards are
 enforced automatically on every session. Adapt file formats and locations to
@@ -98,7 +98,7 @@ Generate a root rules file covering:
    shared reqwest::Client, strip \\?\ before IPC, zero warnings, no unwrap().
    TypeScript: SolidJS signals, Icons.tsx SVGs (never emoji), openUrl() (never window.open),
    data-tip tooltips (never title=""), kebab-case events with onCleanup unlisten.
-   CSS: Tactile Bento. 3D buttons for actions only, flat badges. Radio cards for 1-of-N.
+   CSS: Obsidian Studio. 3D buttons for actions only, flat badges. Radio cards for 1-of-N.
 
 4. Cross-Platform Parity — Windows (WebView2) ↔ Linux (WebKitGTK).
    Enforce constraints in app code. Account for WebKitGTK rendering differences.
@@ -244,7 +244,7 @@ I am developing features that interface between the desktop launcher and the com
    - Augment it with the Multi-Repository Ecosystem & Sibling Workspace Navigation Invariant:
      - Sibling Topology: `../Vermeil-Launcher` and `../Vermeil-Companion` live side-by-side on disk. Reference sibling paths rather than copying files across repositories.
      - Strict Boundary Invariant:
-       - All Rust backend logic, Tauri IPC commands, SolidJS UI screens, and Tactile Bento CSS live exclusively in `Vermeil-Launcher`.
+       - All Rust backend logic, Tauri IPC commands, SolidJS UI screens, and Obsidian Studio CSS live exclusively in `Vermeil-Launcher`.
        - All Java mod source code, Mixins, ASM transformers, and Gradle build scripts live exclusively in `Vermeil-Companion`.
        - NEVER duplicate or copy Java sources into the launcher repo. NEVER duplicate Rust or SolidJS code into the companion mod repo.
      - Context Switching: Stay in `Vermeil-Launcher` when working on launcher UI/IPC/services; navigate to sibling `../Vermeil-Companion` when working on in-game mod features.
@@ -388,7 +388,7 @@ Please follow this evaluation protocol:
 2. Codebase & Architectural Feasibility Check (Read-Only):
    - Review relevant existing codebase patterns:
      - Does something similar already exist that could be reused or extended?
-     - Tactile Bento Design System (docs/UI.md): Does the proposed UI fit the modular Bento card grid, recessed wells, flat data badges, and 3D action buttons without adding redundant visual clutter?
+     - Obsidian Studio Design System (docs/UI.md): Does the proposed UI fit the matte dark panels, tight hardware radii, flat data badges, and 3D action buttons without adding redundant visual clutter?
      - "Ponytail" Efficiency Ladder: Can this be achieved with minimal abstractions, standard library tools, or native OS capabilities?
      - Zero-Telemetry & Privacy: Does this proposal maintain strict user privacy and local-first execution?
      - IPC & Systems Flow: How would this flow between Rust backend services and the SolidJS frontend?
@@ -409,7 +409,7 @@ Please follow this evaluation protocol:
    <Clear description of how the feature should behave and feel to the user.>
 
    **Design & UX Alignment:**
-   - **Tactile Bento Placement:** <Where in the UI would this live? (e.g., new Bento panel, settings plate, dock navigation, or modal)>
+   - **Obsidian Studio Placement:** <Where in the UI would this live? (e.g., workbench panel, settings plate, dock navigation, or modal)>
    - **Visual Restraint:** <How does it avoid redundant affordances (e.g., using existing status borders instead of floating badges)?>
 
    **Technical & Architectural Feasibility:**
