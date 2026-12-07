@@ -923,7 +923,7 @@ mod tests {
     }
 }
 
-async fn sync_options_from_game_session(
+pub(crate) async fn sync_options_from_game_session(
     instance_id: &str,
     instance_version: &str,
     window: Option<&tauri::WebviewWindow>,
@@ -1589,8 +1589,25 @@ pub async fn launch(
         tracing::info!("Launch cancelled right as process {} spawned, killing immediately", pid);
         let _ = child.kill();
         crate::commands::launch::GAME_PID.store(0, std::sync::atomic::Ordering::SeqCst);
+        crate::commands::launch::clear_running_session();
         return Err("Launch cancelled by user".to_string());
     }
+
+    let started_at_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let process_start_time = crate::commands::launch::query_process_start_time(pid).unwrap_or(0);
+    crate::commands::launch::record_running_session(crate::commands::launch::RunningSession {
+        pid,
+        instance_id: instance.id.clone(),
+        instance_name: instance.name.clone(),
+        game_version: instance.game_version.clone(),
+        loader_name: instance.loader.loader_type.display_name().to_string(),
+        mod_count: instance.mods.len(),
+        process_start_time,
+        started_at_unix,
+    });
 
     // Bring the game window to the foreground once it appears, and maximize
     // it too if the user enabled that. The launcher is typically a background
@@ -1738,8 +1755,10 @@ pub async fn launch(
         // Game exited — reset Discord RPC to idle
         crate::services::discord::set_stopped();
 
-        // Clear the global PID tracker so stop_instance knows nothing is running.
+        // Clear the global PID tracker and persisted session marker so stop_instance
+        // and future launcher launches know nothing is running.
         crate::commands::launch::GAME_PID.store(0, std::sync::atomic::Ordering::SeqCst);
+        crate::commands::launch::clear_running_session();
 
         // If the user clicked "Stop", treat any non-zero exit code as intentional
         // rather than a crash. The flag is consumed (set to false) so subsequent

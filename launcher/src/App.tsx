@@ -66,7 +66,7 @@ import OnboardingWizard, { openOnboarding } from "./modals/OnboardingWizard";
 import QuickSwitchPalette from "./modals/QuickSwitchPalette";
 import InstancePickerModal, { instancePickerModalOpen, closeInstancePickerModal } from "./modals/InstancePickerModal";
 import ServerRoutingModal, { serverRoutingModalOpen, closeServerRoutingModal } from "./modals/ServerRoutingModal";
-import { listInstances, getActiveAccount, getSettings, saveSettings, invalidateIpcCache, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
+import { listInstances, getActiveAccount, getSettings, saveSettings, invalidateIpcCache, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, getRunningSession, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
 import { listen } from "@tauri-apps/api/event";
 import { checkForUpdates } from "./services/updater";
 import { loadFavorites } from "./services/favorites";
@@ -98,6 +98,17 @@ const [initialInstanceTab, setInitialInstanceTab] = createSignal<string>("conten
 const [gameLaunched, setGameLaunched] = createSignal(false);
 const [gameRunning, setGameRunning] = createSignal(false);
 const [launchingInstanceId, setLaunchingInstanceId] = createSignal<string | null>(null);
+const [runningInstanceId, setRunningInstanceId] = createSignal<string | null>(null);
+
+createEffect(() => {
+  const launching = launchingInstanceId();
+  if (launching) setRunningInstanceId(launching);
+});
+createEffect(() => {
+  if (!gameRunning() && !launchingInstanceId()) {
+    setRunningInstanceId(null);
+  }
+});
 // True while the game logs are detached into the separate popout window. The
 // Logs tab swaps its live viewer for a "bring back" placeholder while this is
 // set. Driven by the backend's logs-popped-out / logs-reattached events so it
@@ -926,7 +937,7 @@ export function getDummySkinDataUrl(variant: SkinVariant = "CLASSIC"): string {
 // Google Cloud connection state for settings backup and sync.
 const [cloudConnected, { refetch: refetchCloudStatus }] = createResource(isGoogleCloudConnected);
 
-export { activeScreen, setActiveScreen, activeInstanceId, setActiveInstanceId, initialInstanceTab, setInitialInstanceTab, gameLaunched, setGameLaunched, gameRunning, setGameRunning, launchingInstanceId, setLaunchingInstanceId, logsPoppedOut, setLogsPoppedOut, downloads, activeDownloadCount, isBulkInstall, bulkBatchSize, bulkDone, bulkProgress, instances, refetchInstances, account, refetchAccount, activeSkinUrl, setActiveSkinUrl, activeCape, setActiveCape, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, offline, showToast, updateToast, cloudConnected, refetchCloudStatus };
+export { activeScreen, setActiveScreen, activeInstanceId, setActiveInstanceId, initialInstanceTab, setInitialInstanceTab, gameLaunched, setGameLaunched, gameRunning, setGameRunning, launchingInstanceId, setLaunchingInstanceId, runningInstanceId, setRunningInstanceId, logsPoppedOut, setLogsPoppedOut, downloads, activeDownloadCount, isBulkInstall, bulkBatchSize, bulkDone, bulkProgress, instances, refetchInstances, account, refetchAccount, activeSkinUrl, setActiveSkinUrl, activeCape, setActiveCape, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, offline, showToast, updateToast, cloudConnected, refetchCloudStatus };
 
 const screenTitles: Record<Screen, string> = {
   home: "Home",
@@ -970,9 +981,21 @@ const App: Component = () => {
 
     listen("game-exited", () => {
       setGameRunning(false);
+      setRunningInstanceId(null);
       refetchInstances();
       refetchAccount();
     });
+
+    // Re-attach to a live Minecraft session if Vermeil was closed and reopened mid-game.
+    getRunningSession()
+      .then((session) => {
+        if (session) {
+          setRunningInstanceId(session.instance_id);
+          setGameRunning(true);
+          setGameLaunched(true);
+        }
+      })
+      .catch(() => {});
 
     // Companion-mod install status, emitted at launch by services::companion_mod.
     // Surface what actually happened so an in-game cape that's "on" but didn't

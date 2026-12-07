@@ -39,6 +39,12 @@ const CharacterStage: Component<Props> = (props) => {
   let containerRef: HTMLDivElement | undefined;
   let viewer: SkinViewer | undefined;
   const [viewerReady, setViewerReady] = createSignal(false);
+  const [pageHidden, setPageHidden] = createSignal(
+    typeof document !== "undefined" ? document.hidden : false
+  );
+  const [windowActive, setWindowActive] = createSignal(
+    typeof document !== "undefined" ? document.hasFocus() : true
+  );
   let capeAnimator: CapeAnimator | undefined;
   let animatorCapeId: string | null = null;
 
@@ -299,7 +305,25 @@ const CharacterStage: Component<Props> = (props) => {
     loadActiveSkin();
     loadActiveCape();
 
+    const onVisChange = () => setPageHidden(document.hidden);
+    const onFocus = () => setWindowActive(true);
+    const onBlur = () => setWindowActive(false);
+    const onPointerEnter = () => setWindowActive(true);
+    const onPointerLeave = () => {
+      if (!document.hasFocus()) setWindowActive(false);
+    };
+    document.addEventListener("visibilitychange", onVisChange);
+    window.addEventListener("focus", onFocus);
+    window.addEventListener("blur", onBlur);
+    document.documentElement.addEventListener("pointerenter", onPointerEnter);
+    document.documentElement.addEventListener("pointerleave", onPointerLeave);
+
     onCleanup(() => {
+      document.removeEventListener("visibilitychange", onVisChange);
+      window.removeEventListener("focus", onFocus);
+      window.removeEventListener("blur", onBlur);
+      document.documentElement.removeEventListener("pointerenter", onPointerEnter);
+      document.documentElement.removeEventListener("pointerleave", onPointerLeave);
       ro.disconnect();
       stopCapeAnimation();
       capeAnimator = undefined;
@@ -327,18 +351,19 @@ const CharacterStage: Component<Props> = (props) => {
     loadActiveCape();
   });
 
-  // Pause render loop and cape animator when game is running to save CPU/GPU
+  // Pause render loop and cape animator only when hidden or unfocused during gameplay,
+  // so hovering/interacting with Vermeil while a game runs keeps head tracking alive.
   createEffect(() => {
-    const running = gameRunning();
-    if (!viewer) return;
+    if (!viewerReady() || !viewer) return;
+    const shouldPause = pageHidden() || (gameRunning() && !windowActive());
     if (viewer.animation) {
-      viewer.animation.paused = running;
+      viewer.animation.paused = shouldPause;
     }
-    if (running) {
+    if (shouldPause) {
       stopCapeAnimation();
     } else {
       const cape = activeCape();
-      if (cape?.type === "custom" && cape.customCape?.transform?.animated) {
+      if (cape?.type === "custom" && cape.customCape?.transform?.animated && animatorCapeId !== cape.id) {
         startCapeAnimation(cape.customCape);
       }
     }

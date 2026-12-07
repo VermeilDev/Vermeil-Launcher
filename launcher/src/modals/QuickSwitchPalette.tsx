@@ -3,13 +3,13 @@
 
 import { Component, For, Show, createEffect, createMemo, createSignal } from "solid-js";
 import {
-  activeInstanceId,
   clearGameLogs,
   downloads,
   ensureAccountOrPrompt,
   gameRunning,
   instances,
   launchingInstanceId,
+  runningInstanceId,
   pinnedInstanceIds,
   pinSelectorOpen,
   setActiveInstanceId,
@@ -123,7 +123,7 @@ const QuickSwitchPalette: Component = () => {
           : (d.category === "instance" || d.category === "modpack") && d.name === inst.name)
     );
 
-  const isRunningThis = (instId: string) => gameRunning() && activeInstanceId() === instId;
+  const isRunningThis = (instId: string) => gameRunning() && runningInstanceId() === instId;
   const isLaunchingThis = (instId: string) => launchingInstanceId() === instId;
 
   const handlePlayOrStop = async (inst: InstanceSummary, e?: MouseEvent) => {

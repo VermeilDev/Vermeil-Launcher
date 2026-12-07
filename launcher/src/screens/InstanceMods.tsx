@@ -3,7 +3,7 @@
 
 import { Component, createSignal, createEffect, createMemo, createResource, untrack, on, For, Show, onMount, onCleanup } from "solid-js";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId } from "../App";
+import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId, runningInstanceId } from "../App";
 import { reportDependencyIssues, DependencyIssue } from "../components/DependencyIssuesModal";
 import { contentVersion } from "../lib/contentVersion";
 import { loaderLabel, loaderBadgeClass, loaderBannerColor } from "../lib/loader";
@@ -294,7 +294,7 @@ const InstanceMods: Component = () => {
     );
   };
 
-  const isGameRunningThis = () => gameRunning() && activeInstanceId() === instance()?.id;
+  const isGameRunningThis = () => gameRunning() && runningInstanceId() === instance()?.id;
   const isLaunchingThis = () => launchingInstanceId() === instance()?.id;
 
   const handlePlayOrStop = async () => {

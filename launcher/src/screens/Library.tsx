@@ -20,6 +20,7 @@ import {
   setGameRunning,
   launchingInstanceId,
   setLaunchingInstanceId,
+  runningInstanceId,
   clearGameLogs,
   setGameLaunched,
   showToast,
@@ -322,7 +323,7 @@ const Library: Component = () => {
     );
   };
 
-  const isGameRunningThis = (instId: string) => gameRunning() && activeInstanceId() === instId;
+  const isGameRunningThis = (instId: string) => gameRunning() && runningInstanceId() === instId;
   const isLaunchingThis = (instId: string) => launchingInstanceId() === instId;
 
   const handleQuickPlay = async (e: MouseEvent, inst: InstanceSummary) => {

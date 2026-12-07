@@ -601,6 +601,17 @@ export const applyModUpdate = (instanceId: string, projectId: string) =>
 export const toggleModInInstance = (instanceId: string, entryId: string) =>
   invoke<boolean>("toggle_mod_in_instance", { instanceId, entryId });
 export const stopInstance = () => invoke<void>("stop_instance");
+export interface RunningSession {
+  pid: number;
+  instance_id: string;
+  instance_name: string;
+  game_version: string;
+  loader_name: string;
+  mod_count: number;
+  process_start_time: number;
+  started_at_unix: number;
+}
+export const getRunningSession = () => invoke<RunningSession | null>("get_running_session");
 export const minimizeToTray = () => invoke<void>("minimize_to_tray");
 
 /** Which instance the logs popout window should display, set at launch time.

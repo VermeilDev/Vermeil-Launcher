@@ -276,6 +276,7 @@ pub fn run() {
             launch::get_instance_logs,
             launch::get_crash_report,
             launch::stop_instance,
+            launch::get_running_session,
             launch::minimize_to_tray,
             launch::current_log_target,
             launch::read_instance_log,

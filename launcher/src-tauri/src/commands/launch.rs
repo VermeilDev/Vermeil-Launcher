@@ -10,6 +10,103 @@ use std::sync::atomic::{AtomicU32, AtomicBool, Ordering};
 /// PID of the currently running game process. 0 means no game is running.
 pub static GAME_PID: AtomicU32 = AtomicU32::new(0);
 
+/// Metadata persisted to `cache/running_session.json` while Minecraft is running
+/// so closing and reopening Vermeil automatically re-attaches to the live JVM.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+pub struct RunningSession {
+    pub pid: u32,
+    pub instance_id: String,
+    pub instance_name: String,
+    pub game_version: String,
+    pub loader_name: String,
+    pub mod_count: usize,
+    /// OS process start timestamp (UNIX seconds) from `sysinfo` to prevent
+    /// false matches if the OS recycles the PID after Minecraft exits.
+    pub process_start_time: u64,
+    /// Wall-clock UNIX seconds when the session started, for playtime accounting.
+    pub started_at_unix: u64,
+}
+
+static CURRENT_SESSION: std::sync::Mutex<Option<RunningSession>> = std::sync::Mutex::new(None);
+static REATTACH_WATCHER_ACTIVE: AtomicBool = AtomicBool::new(false);
+
+fn running_session_path() -> std::path::PathBuf {
+    paths::cache_dir().join("running_session.json")
+}
+
+/// Query OS process start timestamp (seconds since UNIX epoch) via `sysinfo`.
+pub fn query_process_start_time(pid: u32) -> Option<u64> {
+    if pid == 0 {
+        return None;
+    }
+    let mut sys = sysinfo::System::new();
+    let target = sysinfo::Pid::from_u32(pid);
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[target]),
+        false,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    sys.process(target).map(|p| p.start_time())
+}
+
+/// Verify that the PID recorded in `session` is still alive and belongs to the
+/// same process (matching start time, or falling back to a `java` process name).
+pub fn is_session_alive(session: &RunningSession) -> bool {
+    if session.pid == 0 {
+        return false;
+    }
+    let mut sys = sysinfo::System::new();
+    let target = sysinfo::Pid::from_u32(session.pid);
+    sys.refresh_processes_specifics(
+        sysinfo::ProcessesToUpdate::Some(&[target]),
+        false,
+        sysinfo::ProcessRefreshKind::nothing(),
+    );
+    let Some(proc) = sys.process(target) else {
+        return false;
+    };
+    if session.process_start_time > 0 {
+        return proc.start_time().abs_diff(session.process_start_time) <= 1;
+    }
+    proc.name().to_string_lossy().to_lowercase().contains("java")
+}
+
+/// Persist the live game session in memory and on disk (`cache/running_session.json`).
+pub fn record_running_session(session: RunningSession) {
+    if let Ok(mut guard) = CURRENT_SESSION.lock() {
+        *guard = Some(session.clone());
+    }
+    let path = running_session_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&session) {
+        if let Err(e) = fs::write(&path, json) {
+            tracing::warn!("Failed to persist running session marker: {}", e);
+        }
+    }
+}
+
+/// Clear the active session from memory and remove `cache/running_session.json`.
+pub fn clear_running_session() {
+    if let Ok(mut guard) = CURRENT_SESSION.lock() {
+        *guard = None;
+    }
+    let path = running_session_path();
+    if path.exists() {
+        if let Err(e) = fs::remove_file(&path) {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                tracing::warn!("Failed to remove running session marker: {}", e);
+            }
+        }
+    }
+}
+
+fn load_persisted_session() -> Option<RunningSession> {
+    let content = fs::read_to_string(running_session_path()).ok()?;
+    serde_json::from_str::<RunningSession>(&content).ok()
+}
+
 /// The instance whose logs the popout window should show. Set at launch time
 /// so the standalone logs window (which loads a fresh webview with no app
 /// state) can ask the backend what to display on mount, instead of relying on
@@ -53,6 +150,13 @@ pub async fn launch_instance(
 ) -> Result<u32, String> {
     if GAME_PID.load(Ordering::SeqCst) != 0 {
         return Err("A game instance is already running. Please close it before launching another.".to_string());
+    }
+    if let Some(live) = load_persisted_session().filter(|s| is_session_alive(s)) {
+        GAME_PID.store(live.pid, Ordering::SeqCst);
+        return Err(format!(
+            "\"{}\" is still running (PID {}). Please close it before launching another.",
+            live.instance_name, live.pid
+        ));
     }
     if IS_LAUNCHING.compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst).is_err() {
         return Err("A game instance is currently launching. Please wait a moment.".to_string());
@@ -486,12 +590,14 @@ pub async fn stop_instance() -> Result<(), String> {
         if pid != 0 {
             terminate_process(pid, true).await;
             GAME_PID.store(0, Ordering::SeqCst);
+            clear_running_session();
         }
         return Ok(());
     }
 
     terminate_process(pid, already_requested_stop).await;
     GAME_PID.store(0, Ordering::SeqCst);
+    clear_running_session();
     Ok(())
 }
 
@@ -778,4 +884,177 @@ pub async fn get_known_preset_args(
         out.insert((*name).to_string(), flags);
     }
     Ok(out)
+}
+
+/// Check whether a Minecraft instance launched by Vermeil is currently running.
+/// If the launcher was closed and reopened while Minecraft stayed open, this
+/// verifies the persisted PID via `sysinfo`, re-attaches `GAME_PID`, restores
+/// Discord RPC and log target metadata, and spawns a background watcher so the
+/// UI, playtime counters, and video options sync cleanly when the game exits.
+#[tauri::command]
+pub async fn get_running_session(
+    window: tauri::WebviewWindow,
+) -> Result<Option<RunningSession>, String> {
+    // 1. Fast path: already tracked in memory by this launcher process.
+    let in_mem = CURRENT_SESSION.lock().ok().and_then(|g| g.clone());
+    if let Some(session) = in_mem {
+        if is_session_alive(&session) {
+            return Ok(Some(session));
+        }
+        GAME_PID.store(0, Ordering::SeqCst);
+        clear_running_session();
+        return Ok(None);
+    }
+
+    // 2. Re-attach path: check persisted session marker from a prior launcher run.
+    let Some(session) = load_persisted_session() else {
+        return Ok(None);
+    };
+
+    if !is_session_alive(&session) {
+        tracing::info!(
+            "Cleaning up stale running session marker for exited PID {} ({})",
+            session.pid,
+            session.instance_id
+        );
+        clear_running_session();
+        return Ok(None);
+    }
+
+    tracing::info!(
+        "Re-attached to running Minecraft session '{}' (pid: {})",
+        session.instance_name,
+        session.pid
+    );
+    GAME_PID.store(session.pid, Ordering::SeqCst);
+    USER_STOPPED.store(false, Ordering::SeqCst);
+    if let Ok(mut guard) = CURRENT_SESSION.lock() {
+        *guard = Some(session.clone());
+    }
+    if let Ok(mut guard) = CURRENT_LOG_TARGET.lock() {
+        *guard = Some(LogTarget {
+            instance_id: session.instance_id.clone(),
+            name: session.instance_name.clone(),
+        });
+    }
+    crate::services::discord::set_playing(
+        &session.instance_name,
+        &session.game_version,
+        &session.loader_name,
+        session.mod_count,
+    );
+
+    // Spawn one background watcher for the re-attached PID so exit events,
+    // playtime credit, and options.txt sync still complete cleanly.
+    if REATTACH_WATCHER_ACTIVE
+        .compare_exchange(false, true, Ordering::SeqCst, Ordering::SeqCst)
+        .is_ok()
+    {
+        let watched = session.clone();
+        tokio::spawn(async move {
+            let options_path = paths::instances_dir()
+                .join(&watched.instance_id)
+                .join(".minecraft")
+                .join("options.txt");
+            let mut last_mtime = fs::metadata(&options_path)
+                .and_then(|m| m.modified())
+                .ok();
+
+            while is_session_alive(&watched) {
+                tokio::time::sleep(std::time::Duration::from_secs(1)).await;
+                if let Ok(meta) = fs::metadata(&options_path) {
+                    if let Ok(mtime) = meta.modified() {
+                        if last_mtime != Some(mtime) {
+                            last_mtime = Some(mtime);
+                            crate::services::launch::sync_options_from_game_session(
+                                &watched.instance_id,
+                                &watched.game_version,
+                                Some(&window),
+                            )
+                            .await;
+                        }
+                    }
+                }
+            }
+
+            // Re-attached process has exited: credit playtime, sync options, reset state.
+            let now_unix = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(watched.started_at_unix);
+            let elapsed_secs = now_unix.saturating_sub(watched.started_at_unix);
+
+            if elapsed_secs > 0 {
+                let meta_path = paths::instances_dir()
+                    .join(&watched.instance_id)
+                    .join("instance.json");
+                if let Ok(content) = fs::read_to_string(&meta_path) {
+                    if let Ok(mut inst_data) = serde_json::from_str::<crate::models::instance::Instance>(&content) {
+                        inst_data.total_play_seconds += elapsed_secs;
+                        if let Ok(json) = serde_json::to_string_pretty(&inst_data) {
+                            let _ = fs::write(&meta_path, json);
+                        }
+                    }
+                }
+                if let Ok(mut settings) = crate::services::settings_service::load().await {
+                    settings.lifetime_play_seconds += elapsed_secs;
+                    if crate::services::settings_service::save(&settings).await.is_ok() {
+                        crate::services::google_cloud::spawn_background_sync();
+                    }
+                }
+            }
+
+            crate::services::discord::set_stopped();
+            GAME_PID.store(0, Ordering::SeqCst);
+            clear_running_session();
+            let _ = take_user_stopped();
+            REATTACH_WATCHER_ACTIVE.store(false, Ordering::SeqCst);
+
+            let synced_video = crate::services::launch::sync_options_from_game_session(
+                &watched.instance_id,
+                &watched.game_version,
+                Some(&window),
+            )
+            .await;
+
+            use tauri::Emitter;
+            if let Some(vs) = &synced_video {
+                let _ = window.emit("video-settings-synced", vs);
+            }
+            let _ = window.emit("game-exited", ());
+        });
+    }
+
+    Ok(Some(session))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn running_session_roundtrips_and_rejects_dead_pid() {
+        let session = RunningSession {
+            pid: 0,
+            instance_id: "test-inst".to_string(),
+            instance_name: "Test Instance".to_string(),
+            game_version: "1.21.4".to_string(),
+            loader_name: "Fabric".to_string(),
+            mod_count: 12,
+            process_start_time: 1_700_000_000,
+            started_at_unix: 1_700_000_000,
+        };
+        let json = serde_json::to_string(&session).expect("serialize");
+        let back: RunningSession = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(back.instance_id, "test-inst");
+        assert_eq!(back.pid, 0);
+        assert!(!is_session_alive(&back));
+    }
+
+    #[test]
+    fn current_process_start_time_is_detectable() {
+        let my_pid = std::process::id();
+        let started = query_process_start_time(my_pid);
+        assert!(started.is_some(), "current test process should be visible via sysinfo");
+    }
 }
