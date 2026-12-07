@@ -660,7 +660,7 @@ const CreateCustom: Component = () => {
                 fallback={
                   <div class="imp-inline-tip">
                     <span>
-                      <strong>Isolated Sandbox:</strong> Creates a clean <code>.minecraft/</code> directory
+                      <strong>Isolated Directory:</strong> Creates a clean <code>.minecraft/</code> folder
                       with dedicated mods, configs, and world saves.
                     </span>
                   </div>

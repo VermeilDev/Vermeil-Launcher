@@ -48,46 +48,16 @@ export const IconCloud: Component<{ class?: string }> = (props) => (
 
 export const IconGoogleCloud: Component<{ class?: string }> = (props) => (
   <svg
-    viewBox="0 0 24 24"
-    fill="url(#cloud-theme-sway-fill)"
-    stroke-width="2.3"
-    stroke-linecap="round"
-    stroke-linejoin="round"
-    class={`icon-cloud-sync ${props.class || ""}`}
+    viewBox="0 0 87.3 78"
+    fill="none"
+    class={`icon-google-drive ${props.class || ""}`}
   >
-    <defs>
-      {/* High-luminance stroke gradient that pops against dark wells AND purple primary buttons */}
-      <linearGradient id="cloud-theme-sway" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#00f5ff">
-          <animate attributeName="stop-color" values="#00f5ff;#ffffff;#ff60b0;#38bdf8;#00f5ff" dur="4.2s" repeatCount="indefinite" />
-        </stop>
-        <stop offset="30%" stop-color="#38bdf8">
-          <animate attributeName="stop-color" values="#38bdf8;#00f5ff;#ffffff;#ff60b0;#38bdf8" dur="4.2s" repeatCount="indefinite" />
-        </stop>
-        <stop offset="65%" stop-color="#ffffff">
-          <animate attributeName="stop-color" values="#ffffff;#ff60b0;#38bdf8;#00f5ff;#ffffff" dur="4.2s" repeatCount="indefinite" />
-        </stop>
-        <stop offset="100%" stop-color="#ff60b0">
-          <animate attributeName="stop-color" values="#ff60b0;#38bdf8;#00f5ff;#ffffff;#ff60b0" dur="4.2s" repeatCount="indefinite" />
-        </stop>
-        <animateTransform
-          attributeName="gradientTransform"
-          type="rotate"
-          from="0 0.5 0.5"
-          to="360 0.5 0.5"
-          dur="4s"
-          repeatCount="indefinite"
-        />
-      </linearGradient>
-
-      {/* Luminous semi-transparent body fill so the cloud has a visible silhouette instead of just a thin wire */}
-      <linearGradient id="cloud-theme-sway-fill" x1="0%" y1="0%" x2="100%" y2="100%">
-        <stop offset="0%" stop-color="#00f5ff" stop-opacity="0.35" />
-        <stop offset="50%" stop-color="#38bdf8" stop-opacity="0.22" />
-        <stop offset="100%" stop-color="#ff60b0" stop-opacity="0.30" />
-      </linearGradient>
-    </defs>
-    <path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10z" stroke="url(#cloud-theme-sway)" />
+    <path d="M6.6 66.85l3.85 6.65c.8 1.4 1.95 2.5 3.3 3.3l13.75-23.8H0c0 1.55.4 3.1 1.2 4.5l5.4 9.35z" fill="#0066DA" />
+    <path d="M43.65 25L29.9 1.2c-1.35.8-2.5 1.9-3.3 3.3L1.2 48.5A9.06 9.06 0 0 0 0 53h27.5L43.65 25z" fill="#00AC47" />
+    <path d="M73.55 76.8c1.35-.8 2.5-1.9 3.3-3.3l1.6-2.75 7.65-13.25c.8-1.4 1.2-2.95 1.2-4.5H59.8l5.85 11.5 7.9 12.3z" fill="#EA4335" />
+    <path d="M43.65 25L57.4 1.2C56.05.4 54.5 0 52.9 0H34.4c-1.6 0-3.15.45-4.5 1.2L43.65 25z" fill="#00832D" />
+    <path d="M59.8 53H27.5L13.75 76.8c1.35.8 2.9 1.2 4.5 1.2h50.8c1.6 0 3.15-.45 4.5-1.2L59.8 53z" fill="#2684FC" />
+    <path d="M73.4 26.5L60.7 4.5c-.8-1.4-1.95-2.5-3.3-3.3L43.65 25 59.8 53h27.45c0-1.55-.4-3.1-1.2-4.5l-12.65-22z" fill="#FFBA00" />
   </svg>
 );
 

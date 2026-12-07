@@ -8,7 +8,7 @@ import {
   IconLayers,
   IconDownload,
   IconArrowRight,
-  IconShieldCheck,
+  IconFolderOpen,
 } from "../components/Icons";
 
 const CreateChoose: Component = () => {
@@ -22,7 +22,7 @@ const CreateChoose: Component = () => {
           </div>
           <div class="create-hub-title">Create or Import Instance</div>
           <div class="create-hub-subtitle">
-            Choose how you want to build, discover, or import your Minecraft sandbox
+            Choose how you want to build, discover, or import your Minecraft instance
           </div>
         </div>
 
@@ -108,8 +108,8 @@ const CreateChoose: Component = () => {
 
         {/* Clean Isolation Footer Hint */}
         <div class="create-hub-footer-hint">
-          <IconShieldCheck />
-          <span>Every instance runs in an isolated sandbox with dedicated mods, configs, and saves.</span>
+          <IconFolderOpen />
+          <span>Each instance uses its own dedicated directory for mods, configs, and saves.</span>
         </div>
       </div>
     </div>
