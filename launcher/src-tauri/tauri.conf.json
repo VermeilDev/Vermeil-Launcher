@@ -1,6 +1,6 @@
 {
   "productName": "Vermeil",
-  "version": "0.1.0-alpha.18",
+  "version": "0.1.0-alpha.19",
   "identifier": "com.vermeil.launcher",
   "build": {
     "beforeDevCommand": "pnpm dev",
