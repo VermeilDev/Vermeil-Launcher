@@ -26,32 +26,6 @@
   bottom: 16px;
 }
 
-/* Center bottom pagination / hover dock over the right studio canvas on Instance screen */
-@media (min-width: 861px) {
-  .main.screen-mods .floating-chrome {
-    left: calc(50% + 114px);
-  }
-  .main.screen-mods .dock-island-wrap.pos-left {
-    left: 242px;
-  }
-  .main.screen-mods .selection-dock {
-    left: calc(50% + 114px);
-  }
-}
-/* When Content Ledger + Live Inspector split is active, center pagination under the Ledger column */
-@media (min-width: 1021px) {
-  .main.screen-mods:has(.inst-content-workbench) .floating-chrome,
-  .main.screen-mods:has(.inst-content-workbench) .selection-dock {
-    left: calc(50% - 77px);
-  }
-}
-@media (min-width: 1520px) {
-  .main.screen-mods:has(.inst-content-workbench) .floating-chrome,
-  .main.screen-mods:has(.inst-content-workbench) .selection-dock {
-    left: calc(50% - 94px);
-  }
-}
-
 /* ==========================================================================
    FLOATING PAGINATION BAR (Compact Smoked Glass + Chunky Accent Page Keycap)
    ========================================================================== */

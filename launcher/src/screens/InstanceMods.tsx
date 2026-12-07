@@ -13,7 +13,7 @@ import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoader
 import { openPinInstancesModal } from "../modals/PinInstancesModal";
 import { formatDownloads, formatSize, formatDate } from "../lib/format";
 import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, cloneInstance, getSettings, saveSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
-import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
+import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronLeft, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
 import TactileSwitch from "../components/TactileSwitch";
 import { enqueueInstallTask, isTaskQueuedOrActive, isTaskActive, isTaskQueued } from "../services/modpackQueue";
@@ -770,6 +770,7 @@ const InstanceMods: Component = () => {
   const [modSource, setModSource] = createSignal<"modrinth" | "curseforge">("modrinth");
   /** Key of the item currently inspected in the live right-hand ModInspector. */
   const [selectedInspectKey, setSelectedInspectKey] = createSignal<string | null>(null);
+  const [versionsTrigger, setVersionsTrigger] = createSignal(0);
   const [detailModSource, setDetailModSource] = createSignal<"modrinth" | "curseforge">("modrinth");
 
   interface IncompatiblePrompt {
@@ -1564,25 +1565,10 @@ const InstanceMods: Component = () => {
     return instanceFavorites().slice(start, start + PAGE_SIZE);
   };
 
-  // Push pagination state into the dock when Browse, Installed, or Favorites has multiple pages.
+  // Pagination lives inline inside the Content Ledger footer so the global
+  // Floating Dock stays strictly centered at 50% across every screen.
   createEffect(() => {
-    if (mainTab() !== "content") {
-      setDockPagination(null);
-      return;
-    }
-    if (contentTab() === "browse" && totalPages() > 1) {
-      if (instance()?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) {
-        setDockPagination(null);
-      } else {
-        setDockPagination({ current: currentPage(), total: totalPages(), onPageChange: goToPage });
-      }
-    } else if (contentTab() === "installed" && installedTotalPages() > 1) {
-      setDockPagination({ current: installedPage(), total: installedTotalPages(), onPageChange: goToInstalledPage });
-    } else if (contentTab() === "favorites" && favoritesTotalPages() > 1) {
-      setDockPagination({ current: favoritesPage(), total: favoritesTotalPages(), onPageChange: goToFavoritesPage });
-    } else {
-      setDockPagination(null);
-    }
+    setDockPagination(null);
   });
 
   /**
@@ -2210,6 +2196,64 @@ const InstanceMods: Component = () => {
     return null;
   });
 
+  const buildPageSlots = (current: number, total: number): (number | "...")[] => {
+    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
+    const pages: (number | "...")[] = [1];
+    const start = Math.max(2, current - 1);
+    const end = Math.min(total - 1, current + 1);
+    if (start > 2) pages.push("...");
+    for (let p = start; p <= end; p++) pages.push(p);
+    if (end < total - 1) pages.push("...");
+    pages.push(total);
+    return pages;
+  };
+
+  const activeLedgerPaging = createMemo(() => {
+    const tab = contentTab();
+    if (tab === "installed") {
+      const totalItems = totalInstalledCount();
+      const shown = pagedInstalledMods().length + (showCompanion() && installedPage() === 1 ? 1 : 0);
+      return {
+        current: installedPage(),
+        total: installedTotalPages(),
+        totalItems,
+        start: totalItems === 0 ? 0 : (installedPage() - 1) * PAGE_SIZE + 1,
+        end: totalItems === 0 ? 0 : Math.min(totalItems, (installedPage() - 1) * PAGE_SIZE + shown),
+        onChange: goToInstalledPage,
+      };
+    }
+    if (tab === "browse") {
+      if (instance()?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) {
+        return null;
+      }
+      const totalItems = totalHits();
+      const shown = displayBrowseResults().length;
+      if (searching() || shown === 0) return null;
+      return {
+        current: currentPage(),
+        total: totalPages(),
+        totalItems,
+        start: (currentPage() - 1) * PAGE_SIZE + 1,
+        end: (currentPage() - 1) * PAGE_SIZE + shown,
+        onChange: goToPage,
+      };
+    }
+    if (tab === "favorites") {
+      const totalItems = instanceFavorites().length;
+      const shown = pagedFavorites().length;
+      if (totalItems === 0) return null;
+      return {
+        current: favoritesPage(),
+        total: favoritesTotalPages(),
+        totalItems,
+        start: (favoritesPage() - 1) * PAGE_SIZE + 1,
+        end: (favoritesPage() - 1) * PAGE_SIZE + shown,
+        onChange: goToFavoritesPage,
+      };
+    }
+    return null;
+  });
+
   return (
     <div class={`screen-enter instance-screen ${mainTab() === "logs" ? "instance-screen--logs" : ""}`}>
       <Show when={instance()} fallback={
@@ -2221,133 +2265,95 @@ const InstanceMods: Component = () => {
           </button>
         </div>
       }>
-      {/* ═══ STUDIO SPLIT RAIL (LEFT WORKSPACE SIDEBAR) ═══ */}
-      <aside class="inst-studio-rail">
-        <button class="inst-rail-back" onClick={() => setActiveScreen("library")}>
-          <IconArrowLeft />
-          <span>Library</span>
-        </button>
-
-        <div class="inst-rail-hero">
-          <div class="inst-rail-hero-top">
-            <div class={`inst-rail-thumb ${loaderBannerColor(instance()?.loader?.type || "vanilla")}`}>
-              <Show when={resolveAssetUrl(instance()?.icon)} fallback={
-                <span class="inst-identity-thumb-letter">{(instance()?.name || "?").trim().charAt(0).toUpperCase() || "?"}</span>
-              }>
-                <img
-                  src={resolveAssetUrl(instance()?.icon)!}
-                  alt=""
-                  draggable={false}
-                  onError={(e) => {
-                    e.currentTarget.style.display = "none";
-                  }}
-                />
-              </Show>
-            </div>
-            <div class="inst-rail-ident">
-              <div class="inst-rail-title">{instance()?.name}</div>
-              <div class="inst-rail-meta">
-                <span>
-                  {instance()?.loader.type && instance()!.loader.type !== "vanilla"
-                    ? `${loaderLabel(instance()!.loader.type)} · ${instance()?.game_version}`
-                    : `Vanilla · ${instance()?.game_version}`}
-                </span>
-                <Show when={(instance()?.source_platforms || []).length > 0}>
-                  <Show
-                    when={instance()?.source_platforms[0] === "curseforge"}
-                    fallback={
-                      <span class="inst-rail-meta-ico inst-rail-meta-ico--mr tip-below" data-tip="Modrinth"><IconModrinth /></span>
-                    }
-                  >
-                    <span class="inst-rail-meta-ico inst-rail-meta-ico--cf tip-below" data-tip="CurseForge"><IconCurseForge /></span>
-                  </Show>
-                </Show>
-                <Show when={instance()?.ingame_cape_supported}>
-                  <span class="inst-rail-meta-ico inst-rail-meta-ico--companion tip-below" data-tip="Companion mod">
-                    <img src="/logo.png" alt="Vermeil" draggable={false} />
-                  </span>
-                </Show>
-              </div>
-            </div>
-          </div>
-
-          <button
-            class={`inst-header-play-btn inst-rail-play-btn ${isGameRunningThis() ? "btn--stop" : "btn--play"} ${isCurrentInstanceInstalling() ? "btn--disabled" : ""}`}
-            onClick={handlePlayOrStop}
-            aria-label={isLaunchingThis() ? "Cancel launch" : isGameRunningThis() ? "Stop running game" : "Launch instance"}
-          >
-            <Show when={isLaunchingThis()}>
-              <span class="spin-icon"><IconReload /></span>
-              <span>Launching...</span>
-            </Show>
-            <Show when={!isLaunchingThis()}>
-              <Show when={isGameRunningThis()} fallback={
-                <Show when={isCurrentInstanceInstalling()} fallback={
-                  <>
-                    <IconPlay />
-                    <span>Play Instance</span>
-                  </>
-                }>
-                  <>
-                    <IconDownload />
-                    <span>Installing...</span>
-                  </>
-                </Show>
-              }>
-                <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
-                <span>Stop Game</span>
-              </Show>
-            </Show>
+      {/* ═══ SLIM UNIFIED TOP HEADER (MATCHES LIBRARY & SETTINGS) ═══ */}
+      <header class="inst-top-header">
+        <div class="inst-top-left">
+          <button class="inst-top-back tip-below tip-left" onClick={() => setActiveScreen("library")} data-tip="Back to library" aria-label="Back to library">
+            <IconArrowLeft />
           </button>
+          <div class={`inst-top-thumb ${loaderBannerColor(instance()?.loader?.type || "vanilla")}`}>
+            <Show when={resolveAssetUrl(instance()?.icon)} fallback={
+              <span class="inst-identity-thumb-letter">{(instance()?.name || "?").trim().charAt(0).toUpperCase() || "?"}</span>
+            }>
+              <img
+                src={resolveAssetUrl(instance()?.icon)!}
+                alt=""
+                draggable={false}
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
+              />
+            </Show>
+          </div>
+          <span class="inst-top-title">{instance()?.name}</span>
+          <span class="inst-top-pill">
+            {instance()?.loader.type && instance()!.loader.type !== "vanilla"
+              ? `${loaderLabel(instance()!.loader.type)} ${instance()?.game_version}`
+              : `Vanilla ${instance()?.game_version}`}
+          </span>
+          <Show when={(instance()?.source_platforms || []).length > 0}>
+            <Show
+              when={instance()?.source_platforms[0] === "curseforge"}
+              fallback={
+                <span class="inst-rail-meta-ico inst-rail-meta-ico--mr tip-below" data-tip="Modrinth"><IconModrinth /></span>
+              }
+            >
+              <span class="inst-rail-meta-ico inst-rail-meta-ico--cf tip-below" data-tip="CurseForge"><IconCurseForge /></span>
+            </Show>
+          </Show>
+          <Show when={instance()?.ingame_cape_supported}>
+            <span class="inst-rail-meta-ico inst-rail-meta-ico--companion tip-below" data-tip="Companion mod">
+              <img src="/logo.png" alt="Vermeil" draggable={false} />
+            </span>
+          </Show>
         </div>
 
-        <div class="inst-rail-section-label">Workspace</div>
-        <nav class="inst-rail-nav" aria-label="Instance sections">
+        <nav class="inst-top-nav" aria-label="Instance sections">
           <button
-            class={`inst-rail-nav-item ${mainTab() === "content" ? "active" : ""}`}
+            class={`inst-top-tab ${mainTab() === "content" ? "active" : ""}`}
             onClick={() => { setMainTab("content"); setInitialInstanceTab("content"); }}
           >
-            <span class="inst-rail-nav-l"><IconPackage /><span>Content</span></span>
+            <span>Content</span>
             <Show when={(instance()?.mod_count ?? 0) > 0}>
-              <span class="inst-rail-nav-count">{instance()?.mod_count}</span>
+              <span class="inst-top-tab-count">{instance()?.mod_count}</span>
             </Show>
           </button>
           <button
-            class={`inst-rail-nav-item ${mainTab() === "files" ? "active" : ""}`}
+            class={`inst-top-tab ${mainTab() === "files" ? "active" : ""}`}
             onClick={() => { setMainTab("files"); setInitialInstanceTab("files"); }}
           >
-            <span class="inst-rail-nav-l"><IconFolderOpen /><span>Files</span></span>
+            <span>Files</span>
           </button>
           <button
-            class={`inst-rail-nav-item ${mainTab() === "worlds" ? "active" : ""}`}
+            class={`inst-top-tab ${mainTab() === "worlds" ? "active" : ""}`}
             onClick={() => { setMainTab("worlds"); setInitialInstanceTab("worlds"); }}
           >
-            <span class="inst-rail-nav-l"><IconGlobe /><span>Worlds</span></span>
+            <span>Worlds</span>
             <Show when={worlds().length > 0}>
-              <span class="inst-rail-nav-count">{worlds().length}</span>
+              <span class="inst-top-tab-count">{worlds().length}</span>
             </Show>
           </button>
           <button
-            class={`inst-rail-nav-item ${mainTab() === "logs" ? "active" : ""}`}
+            class={`inst-top-tab ${mainTab() === "logs" ? "active" : ""}`}
             onClick={() => { setMainTab("logs"); setInitialInstanceTab("logs"); }}
           >
-            <span class="inst-rail-nav-l"><IconFileText /><span>Logs</span></span>
+            <span>Logs</span>
             <Show when={isGameRunningThis()}>
               <span class="inst-rail-live-dot" aria-label="Running" />
             </Show>
           </button>
           <button
-            class={`inst-rail-nav-item ${mainTab() === "settings" ? "active" : ""}`}
+            class={`inst-top-tab ${mainTab() === "settings" ? "active" : ""}`}
             onClick={() => { setMainTab("settings"); setInitialInstanceTab("settings"); }}
           >
-            <span class="inst-rail-nav-l"><IconSettings /><span>Settings</span></span>
+            <span>Settings</span>
           </button>
         </nav>
 
-        <div class="inst-rail-footer">
-          <div class="inst-switcher-wrap inst-rail-switcher-wrap" ref={switcherRef}>
+        <div class="inst-top-right">
+          <div class="inst-switcher-wrap" ref={switcherRef}>
             <button
-              class={`inst-rail-foot-btn tip-left ${switcherOpen() ? "active" : ""}`}
+              class={`inst-top-icon-btn tip-below tip-right ${switcherOpen() ? "active" : ""}`}
               onClick={() => setSwitcherOpen(!switcherOpen())}
               data-tip={switcherOpen() ? undefined : "Switch instance"}
               aria-label="Switch active instance"
@@ -2355,7 +2361,7 @@ const InstanceMods: Component = () => {
               <IconLayers />
             </button>
             <Show when={switcherOpen()}>
-              <div class="inst-switcher-menu inst-switcher-menu--rail">
+              <div class="inst-switcher-menu">
                 <For each={instances()}>
                   {(inst) => (
                     <div
@@ -2374,7 +2380,7 @@ const InstanceMods: Component = () => {
             </Show>
           </div>
           <button
-            class="inst-rail-foot-btn"
+            class="inst-top-icon-btn tip-below tip-right"
             onClick={async () => {
               const inst = instance();
               if (!inst) return;
@@ -2403,7 +2409,7 @@ const InstanceMods: Component = () => {
             <IconShare2 />
           </button>
           <button
-            class={`inst-rail-foot-btn ${pinnedInstanceIds().includes(instance()?.id ?? "") ? "active" : ""}`}
+            class={`inst-top-icon-btn tip-below tip-right ${pinnedInstanceIds().includes(instance()?.id ?? "") ? "active" : ""}`}
             onClick={async () => {
               const inst = instance();
               if (!inst) return;
@@ -2442,24 +2448,52 @@ const InstanceMods: Component = () => {
             <IconPin />
           </button>
           <button
-            class="inst-rail-foot-btn"
+            class="inst-top-icon-btn tip-below tip-right"
             onClick={() => { if (instance()) openInstanceFolder(instance()!.id); }}
             data-tip="Open folder"
             aria-label="Open instance folder"
           >
             <IconFolderOpen />
           </button>
+          <button
+            class={`inst-header-play-btn ${isGameRunningThis() ? "btn--stop" : "btn--play"} ${isCurrentInstanceInstalling() ? "btn--disabled" : ""}`}
+            onClick={handlePlayOrStop}
+            aria-label={isLaunchingThis() ? "Cancel launch" : isGameRunningThis() ? "Stop running game" : "Launch instance"}
+          >
+            <Show when={isLaunchingThis()}>
+              <span class="spin-icon"><IconReload /></span>
+              <span>Launching...</span>
+            </Show>
+            <Show when={!isLaunchingThis()}>
+              <Show when={isGameRunningThis()} fallback={
+                <Show when={isCurrentInstanceInstalling()} fallback={
+                  <>
+                    <IconPlay />
+                    <span>Play</span>
+                  </>
+                }>
+                  <>
+                    <IconDownload />
+                    <span>Installing...</span>
+                  </>
+                </Show>
+              }>
+                <svg viewBox="0 0 24 24" fill="currentColor" width="12" height="12"><rect x="6" y="6" width="12" height="12" rx="1.5"/></svg>
+                <span>Stop</span>
+              </Show>
+            </Show>
+          </button>
         </div>
-      </aside>
+      </header>
 
-      {/* ═══ RIGHT STUDIO CANVAS ═══ */}
+      {/* ═══ FULL-WIDTH STUDIO CANVAS ═══ */}
       <div class={`inst-studio-canvas inst-studio-canvas--${mainTab()}`}>
 
-      {/* ═══ INSTANCE SETTINGS TAB ═══ */}
+      {/* ═══ INSTANCE SETTINGS TAB (CLEAN CENTERED DOCUMENT STACK) ═══ */}
       <Show when={mainTab() === "settings"}>
-        <div class="inst-settings-bento">
-          {/* Card 1: Identity & Profile (Left 6 cols) */}
-          <div class="card-gamemode-section bento-col-6">
+        <div class="inst-settings-stack">
+          {/* Section 1: Identity & Profile */}
+          <div class="card-gamemode-section">
             <div class="card-section-header">
               <div class="bento-card-title">
                 <IconPackage />
@@ -2479,7 +2513,7 @@ const InstanceMods: Component = () => {
                     <input
                       type="text"
                       class="field-control field-control--text"
-                      style="width:190px;font-weight:600"
+                      style="width:230px;font-weight:600"
                       value={nameDraft()}
                       onInput={(e) => setNameDraft(e.currentTarget.value)}
                       onKeyDown={(e) => {
@@ -2622,8 +2656,8 @@ const InstanceMods: Component = () => {
             </div>
           </div>
 
-          {/* Card 2: Memory Allocation (Right 6 cols) */}
-          <div class="card-gamemode-section bento-col-6">
+          {/* Section 2: Memory Allocation */}
+          <div class="card-gamemode-section">
             <div class="card-section-header">
               <div class="bento-card-title">
                 <IconCpu />
@@ -2779,8 +2813,8 @@ const InstanceMods: Component = () => {
             </div>
           </div>
 
-          {/* Card 3: Java & JVM Arguments (Left 7 cols) */}
-          <div class="card-gamemode-section bento-col-7">
+          {/* Section 3: Java & JVM Arguments */}
+          <div class="card-gamemode-section">
             <div class="card-section-header">
               <div class="bento-card-title">
                 <IconCoffee />
@@ -2826,8 +2860,8 @@ const InstanceMods: Component = () => {
             </div>
           </div>
 
-          {/* Card 4: Instance Lifecycle & Maintenance (Right 5 cols) */}
-          <div class="card-gamemode-section bento-col-5">
+          {/* Section 4: Maintenance & Lifecycle (2-Column Balanced Row) */}
+          <div class="card-gamemode-section">
             <div class="card-section-header">
               <div class="bento-card-title">
                 <IconSliders />
@@ -2836,7 +2870,7 @@ const InstanceMods: Component = () => {
               <span class="bento-badge">LIFECYCLE</span>
             </div>
             <div class="card-section-body">
-              <div class="setting-card-stack">
+              <div class="inst-lifecycle-grid">
                 {/* Clone Instance Row */}
                 <div class="setting-row">
                   <div class="setting-info">
@@ -3790,9 +3824,58 @@ const InstanceMods: Component = () => {
             </Show>
           </div>
         </Show>
+
+          {/* Inline Ledger Pagination Footer — keeps global Floating Dock centered at 50% */}
+          <Show when={activeLedgerPaging()}>
+            {(pg) => (
+              <div class="inst-ledger-footer">
+                <span class="inst-ledger-footer-summary">
+                  Showing {pg().start.toLocaleString()}–{pg().end.toLocaleString()} of {pg().totalItems.toLocaleString()}
+                </span>
+                <Show when={pg().total > 1}>
+                  <div class="inst-ledger-pages">
+                    <button
+                      type="button"
+                      class="inst-pg-btn"
+                      disabled={pg().current <= 1}
+                      onClick={() => pg().onChange(pg().current - 1)}
+                      aria-label="Previous page"
+                    >
+                      <IconChevronLeft />
+                    </button>
+                    <For each={buildPageSlots(pg().current, pg().total)}>
+                      {(slot) => (
+                        <Show
+                          when={typeof slot === "number"}
+                          fallback={<span class="inst-pg-ellipsis">&hellip;</span>}
+                        >
+                          <button
+                            type="button"
+                            class={`inst-pg-btn ${pg().current === slot ? "active" : ""}`}
+                            onClick={() => pg().onChange(slot as number)}
+                          >
+                            {slot}
+                          </button>
+                        </Show>
+                      )}
+                    </For>
+                    <button
+                      type="button"
+                      class="inst-pg-btn"
+                      disabled={pg().current >= pg().total}
+                      onClick={() => pg().onChange(pg().current + 1)}
+                      aria-label="Next page"
+                    >
+                      <IconChevronRight />
+                    </button>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </Show>
           </div>{/* /.inst-ledger-col */}
 
-          {/* ═══ LIVE RIGHT-SIDE INSPECTOR PANEL ═══ */}
+          {/* ═══ LIVE RIGHT-SIDE INSPECTOR PANEL (TABBED: OVERVIEW | VERSIONS) ═══ */}
           <ModInspector
             item={inspectedContent()}
             instanceId={instance()?.id ?? ""}
@@ -3800,6 +3883,7 @@ const InstanceMods: Component = () => {
             gameVersion={instance()?.game_version ?? ""}
             companionVersion={instance()?.companion_version || (instanceDetail() as any)?.companion_version}
             companionEnabled={instance()?.companion_enabled}
+            openVersionsTrigger={versionsTrigger()}
             busy={(() => {
               const cur = inspectedContent();
               if (!cur || cur.kind !== "mod") return false;
@@ -4393,6 +4477,7 @@ const InstanceMods: Component = () => {
                     const p = prompt();
                     setIncompatiblePrompt(null);
                     setSelectedInspectKey(`browse:${p.mod.project_id}`);
+                    setVersionsTrigger((n) => n + 1);
                   }}
                 >
                   Browse All Versions

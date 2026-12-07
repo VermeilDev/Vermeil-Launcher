@@ -22,6 +22,7 @@ import { isFavorite, toggleFavoriteItem } from "../services/favorites";
 import TactileSwitch from "./TactileSwitch";
 import {
   IconAlertTriangle,
+  IconArrowRight,
   IconArrowUp,
   IconBolt,
   IconCheck,
@@ -67,6 +68,8 @@ export interface ModInspectorProps {
   companionVersion?: string | null;
   companionEnabled?: boolean;
   busy?: boolean;
+  /** Increment to force-open the Versions tab (e.g. from Compatibility Notice). */
+  openVersionsTrigger?: number;
   onInstall: (mod: ModHit, version?: ContentVersion) => void;
   onToggleInstalled?: (mod: any) => Promise<void> | void;
   onRemoveInstalled?: (mod: any) => Promise<void> | void;
@@ -123,6 +126,9 @@ function externalProjectUrl(source: "modrinth" | "curseforge", mod: ModHit, cate
 }
 
 const ModInspector: Component<ModInspectorProps> = (props) => {
+  // Active tab inside inspector: Overview vs Versions
+  const [inspTab, setInspTab] = createSignal<"overview" | "versions">("overview");
+
   // Online mod state
   const [versions, setVersions] = createSignal<ContentVersion[]>([]);
   const [loadingVersions, setLoadingVersions] = createSignal(false);
@@ -148,6 +154,15 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
   const localItem = createMemo(() => (props.item?.kind === "local" ? props.item : null));
   const isCompanion = createMemo(() => props.item?.kind === "companion");
 
+  // External trigger to jump straight to Versions tab
+  createEffect(() => {
+    const trig = props.openVersionsTrigger;
+    if (trig && trig > 0) {
+      setInspTab("versions");
+      setShowAllVersions(true);
+    }
+  });
+
   const effectiveSource = createMemo<"modrinth" | "curseforge">(() => {
     const it = modItem();
     if (!it) return "modrinth";
@@ -157,6 +172,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
   });
 
   let modFetchSeq = 0;
+  let lastProjectId: string | null = null;
 
   // Hydrate project details & versions whenever inspected mod changes
   createEffect(() => {
@@ -165,11 +181,8 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
     const gameVersion = props.gameVersion;
     const seq = ++modFetchSeq;
 
-    setVersionSearch("");
-    setChannelFilter("all");
-    setShowAllVersions(false);
-
     if (!it) {
+      lastProjectId = null;
       setVersions([]);
       setSelectedVersionId(null);
       setVersionError(null);
@@ -182,6 +195,14 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
     }
 
     const m = it.mod;
+    if (lastProjectId !== m.project_id) {
+      lastProjectId = m.project_id;
+      setInspTab("overview");
+      setVersionSearch("");
+      setChannelFilter("all");
+      setShowAllVersions(false);
+    }
+
     const src = effectiveSource();
     const detailKey = `${src}:${m.project_id}`;
     const cachedDetails = detailsCache.get(detailKey);
@@ -272,6 +293,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
       setCompanionLoading(false);
       return;
     }
+    setInspTab("overview");
     setCompanionLoading(true);
     setCompanionError(null);
     getInstanceCompanionBuilds(instId)
@@ -290,6 +312,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
       });
   });
 
+  const compatibleCount = createMemo(() => versions().filter((v) => v.compatible).length);
   const incompatibleCount = createMemo(() => versions().filter((v) => !v.compatible).length);
 
   const filteredVersions = createMemo(() => {
@@ -385,7 +408,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
             <div class="mod-inspector-empty-ico"><IconCube /></div>
             <div class="mod-inspector-empty-title">Inspector</div>
             <div class="mod-inspector-empty-desc">
-              Select any mod, resource pack, shader, or datapack from the ledger to inspect details and switch versions.
+              Select any mod, resource pack, shader, or datapack from the ledger to view details and switch versions.
             </div>
           </div>
         }
@@ -405,69 +428,99 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
             </div>
           </div>
 
-          <div class="mod-insp-scroll">
-            <p class="mod-insp-desc">
-              Enables custom in-game capes, dynamic camera integrations, and launcher sync without third-party dependencies.
-            </p>
-
-            <div class="mod-insp-specs">
-              <div class="mod-insp-kv">
-                <span>Active build</span>
-                <span>{props.companionVersion || "Managed"}</span>
-              </div>
-              <div class="mod-insp-kv">
-                <span>Target</span>
-                <span>{props.loader} · {props.gameVersion}</span>
-              </div>
-              <div class="mod-insp-kv">
-                <span>Enabled</span>
-                <TactileSwitch
-                  class="tactile-switch--sm"
-                  checked={props.companionEnabled ?? true}
-                  disabled={companionBusy()}
-                  aria-label="Toggle companion mod"
-                  onChange={handleCompanionToggle}
-                />
-              </div>
-            </div>
-
-            <div class="mod-insp-ver-section">
-              <div class="mod-insp-ver-head">
-                <span class="mod-insp-ver-label">Available Builds</span>
-                <span class="mod-insp-ver-count">{companionBuilds().length}</span>
-              </div>
-              <Show when={companionLoading()}>
-                <div class="mod-insp-ver-state">Loading builds...</div>
+          <div class="mod-insp-tabs">
+            <button
+              type="button"
+              class={`mod-insp-tab ${inspTab() === "overview" ? "active" : ""}`}
+              onClick={() => setInspTab("overview")}
+            >
+              Overview
+            </button>
+            <button
+              type="button"
+              class={`mod-insp-tab ${inspTab() === "versions" ? "active" : ""}`}
+              onClick={() => setInspTab("versions")}
+            >
+              <span>Builds</span>
+              <Show when={companionBuilds().length > 0}>
+                <span class="mod-insp-tab-badge">{companionBuilds().length}</span>
               </Show>
-              <Show when={companionError()}>
-                <div class="mod-insp-ver-state mod-insp-ver-state--err">{companionError()}</div>
-              </Show>
-              <Show when={!companionLoading() && !companionError()}>
-                <div class="mod-insp-ver-list">
-                  <For each={companionBuilds()}>
-                    {(b) => (
-                      <button
-                        type="button"
-                        class={`mod-insp-ver-row ${selectedCompanionFile() === b.file ? "selected" : ""}`}
-                        onClick={() => setSelectedCompanionFile(b.file)}
-                      >
-                        <div class="mod-insp-ver-row-top">
-                          <span class="mod-insp-ver-name">v{b.version}</span>
-                          <Show when={b.is_active}>
-                            <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Active</span>
-                          </Show>
-                        </div>
-                        <div class="mod-insp-ver-row-meta">
-                          <span>{b.file}</span>
-                          <span>{formatSize(b.size)}</span>
-                        </div>
-                      </button>
-                    )}
-                  </For>
-                </div>
-              </Show>
-            </div>
+            </button>
           </div>
+
+          <Show
+            when={inspTab() === "overview"}
+            fallback={
+              <div class="mod-insp-versions-pane">
+                <Show when={companionLoading()}>
+                  <div class="mod-insp-ver-state">Loading builds...</div>
+                </Show>
+                <Show when={companionError()}>
+                  <div class="mod-insp-ver-state mod-insp-ver-state--err">{companionError()}</div>
+                </Show>
+                <Show when={!companionLoading() && !companionError()}>
+                  <div class="mod-insp-ver-list mod-insp-ver-list--scroll">
+                    <For each={companionBuilds()}>
+                      {(b) => (
+                        <button
+                          type="button"
+                          class={`mod-insp-ver-row ${selectedCompanionFile() === b.file ? "selected" : ""}`}
+                          onClick={() => setSelectedCompanionFile(b.file)}
+                        >
+                          <div class="mod-insp-ver-row-top">
+                            <span class="mod-insp-ver-name">v{b.version}</span>
+                            <Show when={b.is_active}>
+                              <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Active</span>
+                            </Show>
+                          </div>
+                          <div class="mod-insp-ver-row-meta">
+                            <span>{b.file}</span>
+                            <span>{formatSize(b.size)}</span>
+                          </div>
+                        </button>
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            }
+          >
+            <div class="mod-insp-scroll">
+              <p class="mod-insp-desc">
+                Enables custom in-game capes, dynamic camera integrations, and launcher sync without third-party dependencies. Auto-installed and managed by Vermeil.
+              </p>
+
+              <div class="mod-insp-specs">
+                <div class="mod-insp-kv">
+                  <span>Active build</span>
+                  <span>{props.companionVersion || "Managed"}</span>
+                </div>
+                <div class="mod-insp-kv">
+                  <span>Target</span>
+                  <span>{props.loader} · {props.gameVersion}</span>
+                </div>
+                <div class="mod-insp-kv">
+                  <span>Enabled</span>
+                  <TactileSwitch
+                    class="tactile-switch--sm"
+                    checked={props.companionEnabled ?? true}
+                    disabled={companionBusy()}
+                    aria-label="Toggle companion mod"
+                    onChange={handleCompanionToggle}
+                  />
+                </div>
+              </div>
+
+              <button
+                type="button"
+                class="mod-insp-jump-btn"
+                onClick={() => setInspTab("versions")}
+              >
+                <span>Browse available companion builds ({companionBuilds().length})</span>
+                <IconArrowRight />
+              </button>
+            </div>
+          </Show>
 
           <div class="mod-insp-footer">
             <button
@@ -557,7 +610,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
           )}
         </Show>
 
-        {/* ═══ ONLINE / INSTALLED PROJECT INSPECTOR ═══ */}
+        {/* ═══ ONLINE / INSTALLED PROJECT INSPECTOR (TABBED: OVERVIEW | VERSIONS) ═══ */}
         <Show when={modItem()}>
           {(it) => {
             const m = () => it().mod;
@@ -627,83 +680,130 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
                   </div>
                 </div>
 
-                <div class="mod-insp-scroll">
-                  <Show when={liveDescription() || m().description}>
-                    <p class="mod-insp-desc">{liveDescription() || m().description}</p>
-                  </Show>
-
-                  {/* Metrics */}
-                  <div class="mod-insp-metrics">
-                    <div class="mod-insp-metric">
-                      <span class="mod-insp-metric-k">Downloads</span>
-                      <span class="mod-insp-metric-v">
-                        {liveDownloads() && liveDownloads()! > 0 ? formatDownloads(liveDownloads()!) : "—"}
+                {/* Tab Strip: Overview | Versions */}
+                <div class="mod-insp-tabs">
+                  <button
+                    type="button"
+                    class={`mod-insp-tab ${inspTab() === "overview" ? "active" : ""}`}
+                    onClick={() => setInspTab("overview")}
+                  >
+                    Overview
+                  </button>
+                  <button
+                    type="button"
+                    class={`mod-insp-tab ${inspTab() === "versions" ? "active" : ""}`}
+                    onClick={() => setInspTab("versions")}
+                  >
+                    <span>Versions</span>
+                    <Show when={!loadingVersions() && versions().length > 0}>
+                      <span class="mod-insp-tab-badge">
+                        {compatibleCount() > 0 ? compatibleCount() : versions().length}
                       </span>
-                    </div>
-                    <div class="mod-insp-metric">
-                      <span class="mod-insp-metric-k">{src() === "curseforge" ? "Updated" : "Followers"}</span>
-                      <span class="mod-insp-metric-v">
-                        {src() === "curseforge"
-                          ? (liveDateModified() ? formatDate(liveDateModified()!) : "—")
-                          : (liveFollows() && liveFollows()! > 0 ? formatDownloads(liveFollows()!) : "—")}
-                      </span>
-                    </div>
-                  </div>
+                    </Show>
+                  </button>
+                </div>
 
-                  {/* Specs */}
-                  <div class="mod-insp-specs">
-                    <Show when={it().installedMod?.version_number}>
-                      <div class="mod-insp-kv">
-                        <span>Installed</span>
-                        <span class="mod-insp-kv-truncate">{it().installedMod.version_number}</span>
-                      </div>
+                {/* ── TAB 1: OVERVIEW (Description + Metrics + Specs never buried) ── */}
+                <Show when={inspTab() === "overview"}>
+                  <div class="mod-insp-scroll">
+                    <Show when={liveDescription() || m().description}>
+                      <p class="mod-insp-desc">{liveDescription() || m().description}</p>
                     </Show>
-                    <Show when={it().update}>
-                      <div class="mod-insp-kv">
-                        <span>Update</span>
-                        <span style="color:var(--success)">{it().update!.latest_version_number}</span>
-                      </div>
-                    </Show>
-                    <Show when={environmentText()}>
-                      <div class="mod-insp-kv">
-                        <span>Environment</span>
-                        <span>{environmentText()}</span>
-                      </div>
-                    </Show>
-                    <div class="mod-insp-kv">
-                      <span>Target</span>
-                      <span style={it().compatible === false ? "color:var(--danger)" : "color:var(--success)"}>
-                        {it().compatible === false
-                          ? (it().incompatibleReason || "Incompatible")
-                          : `${props.loader} · ${props.gameVersion}`}
-                      </span>
-                    </div>
-                  </div>
 
-                  {/* Live Version Picker */}
-                  <div class="mod-insp-ver-section">
-                    <div class="mod-insp-ver-head">
-                      <span class="mod-insp-ver-label">Versions</span>
-                      <Show when={incompatibleCount() > 0}>
-                        <button
-                          type="button"
-                          class={`mod-insp-show-all ${showAllVersions() ? "active" : ""}`}
-                          onClick={() => setShowAllVersions(!showAllVersions())}
-                        >
-                          {showAllVersions() ? "Compatible only" : `Show all (+${incompatibleCount()})`}
-                        </button>
+                    <div class="mod-insp-metrics">
+                      <div class="mod-insp-metric">
+                        <span class="mod-insp-metric-k">Downloads</span>
+                        <span class="mod-insp-metric-v">
+                          {liveDownloads() && liveDownloads()! > 0 ? formatDownloads(liveDownloads()!) : "—"}
+                        </span>
+                      </div>
+                      <div class="mod-insp-metric">
+                        <span class="mod-insp-metric-k">{src() === "curseforge" ? "Updated" : "Followers"}</span>
+                        <span class="mod-insp-metric-v">
+                          {src() === "curseforge"
+                            ? (liveDateModified() ? formatDate(liveDateModified()!) : "—")
+                            : (liveFollows() && liveFollows()! > 0 ? formatDownloads(liveFollows()!) : "—")}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div class="mod-insp-specs">
+                      <Show when={it().installedMod?.version_number}>
+                        <div class="mod-insp-kv">
+                          <span>Installed</span>
+                          <span class="mod-insp-kv-truncate">{it().installedMod.version_number}</span>
+                        </div>
+                      </Show>
+                      <Show when={it().update}>
+                        <div class="mod-insp-kv">
+                          <span>Update available</span>
+                          <span style="color:var(--success)">{it().update!.latest_version_number}</span>
+                        </div>
+                      </Show>
+                      <Show when={environmentText()}>
+                        <div class="mod-insp-kv">
+                          <span>Environment</span>
+                          <span>{environmentText()}</span>
+                        </div>
+                      </Show>
+                      <div class="mod-insp-kv">
+                        <span>Target</span>
+                        <span style={it().compatible === false ? "color:var(--danger)" : "color:var(--success)"}>
+                          {it().compatible === false
+                            ? (it().incompatibleReason || "Incompatible")
+                            : `${props.loader} · ${props.gameVersion}`}
+                        </span>
+                      </div>
+                      <Show when={selectedVersionObj()}>
+                        {(sel) => (
+                          <div class="mod-insp-kv">
+                            <span>Selected build</span>
+                            <span class="mod-insp-kv-truncate">{sel().name}</span>
+                          </div>
+                        )}
                       </Show>
                     </div>
 
+                    <button
+                      type="button"
+                      class="mod-insp-jump-btn"
+                      onClick={() => setInspTab("versions")}
+                    >
+                      <span>
+                        {loadingVersions()
+                          ? "Loading versions..."
+                          : compatibleCount() > 0
+                          ? `Browse ${compatibleCount()} compatible versions`
+                          : `Browse all ${versions().length} versions`}
+                      </span>
+                      <IconArrowRight />
+                    </button>
+                  </div>
+                </Show>
+
+                {/* ── TAB 2: VERSIONS (Full-height dedicated version browser) ── */}
+                <Show when={inspTab() === "versions"}>
+                  <div class="mod-insp-versions-pane">
                     <div class="mod-insp-ver-controls">
-                      <div class="mod-insp-ver-search">
-                        <IconSearch />
-                        <input
-                          type="text"
-                          placeholder="Filter versions..."
-                          value={versionSearch()}
-                          onInput={(e) => setVersionSearch(e.currentTarget.value)}
-                        />
+                      <div class="mod-insp-ver-top-bar">
+                        <div class="mod-insp-ver-search">
+                          <IconSearch />
+                          <input
+                            type="text"
+                            placeholder="Filter versions..."
+                            value={versionSearch()}
+                            onInput={(e) => setVersionSearch(e.currentTarget.value)}
+                          />
+                        </div>
+                        <Show when={incompatibleCount() > 0}>
+                          <button
+                            type="button"
+                            class={`mod-insp-show-all ${showAllVersions() ? "active" : ""}`}
+                            onClick={() => setShowAllVersions(!showAllVersions())}
+                          >
+                            {showAllVersions() ? "Compat" : `+${incompatibleCount()} all`}
+                          </button>
+                        </Show>
                       </div>
                       <div class="mod-insp-channels">
                         <For each={["all", "release", "beta", "alpha"] as const}>
@@ -732,8 +832,8 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
                       <div class="mod-insp-ver-state">No matching versions found.</div>
                     </Show>
                     <Show when={!loadingVersions() && !versionError() && filteredVersions().length > 0}>
-                      <div class="mod-insp-ver-list">
-                        <For each={filteredVersions().slice(0, 40)}>
+                      <div class="mod-insp-ver-list mod-insp-ver-list--scroll">
+                        <For each={filteredVersions().slice(0, 60)}>
                           {(v) => {
                             const isSel = () => selectedVersionId() === v.id;
                             const isInstVer = () => Boolean(installedVersionId() && installedVersionId() === v.id);
@@ -765,7 +865,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
                       </div>
                     </Show>
                   </div>
-                </div>
+                </Show>
 
                 {/* Pinned Bottom Action Bar */}
                 <div class="mod-insp-footer">
