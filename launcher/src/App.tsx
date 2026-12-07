@@ -72,6 +72,7 @@ import { checkForUpdates } from "./services/updater";
 import { loadFavorites } from "./services/favorites";
 import { matchesKeybind, resolveBinding } from "./lib/keybinds";
 import { getThemeLogo } from "./lib/theme";
+import { initVoxelEmbers } from "./lib/embers";
 
 export type Screen =
   | "home"
@@ -1198,10 +1199,37 @@ const App: Component = () => {
     });
   });
 
+  /** Subtle ambient voxel embers mounted behind spacious screens (Library, Create Hub, Account).
+   *  Automatically tears down on dense reading/workbench views and skips when reduced-motion is set. */
+  const AmbientBackdrop: Component = () => {
+    let canvasRef: HTMLCanvasElement | undefined;
+    onMount(() => {
+      const parent = canvasRef?.parentElement;
+      if (!canvasRef || !parent) return;
+      const destroy = initVoxelEmbers(canvasRef, parent, {
+        count: 42,
+        vpX: 0.5,
+        vpY: 0.46,
+        floorOrigin: true,
+        repel: false,
+      });
+      onCleanup(destroy);
+    });
+    return <canvas ref={canvasRef} class="ambient-backdrop-canvas" aria-hidden="true" />;
+  };
+
+  const showAmbientBackdrop = () => {
+    const s = activeScreen();
+    return s === "library" || s === "create-choose" || s === "account";
+  };
+
   return (
     <div class="app">
       <ResizeHandles />
       <div class={`main screen-${activeScreen()}`}>
+        <Show when={showAmbientBackdrop()}>
+          <AmbientBackdrop />
+        </Show>
         <Show when={offline()}>
           <div class="offline-banner">No internet connection</div>
         </Show>

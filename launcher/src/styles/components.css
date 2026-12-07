@@ -5274,7 +5274,7 @@ select.field-input[size] { appearance: none; }
   width: 100%;
   height: 100%;
   overflow: hidden;
-  background: var(--surface-base);
+  background: transparent;
 }
 
 .inst-top-header {
@@ -5733,7 +5733,7 @@ select.field-input[size] { appearance: none; }
   overflow-y: auto;
   overflow-x: hidden;
   padding: 16px 24px 44px;
-  background: var(--surface-base);
+  background: transparent;
 }
 .inst-studio-canvas::-webkit-scrollbar { width: 4px; }
 .inst-studio-canvas::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.16); border-radius: 3px; }

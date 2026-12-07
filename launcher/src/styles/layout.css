@@ -181,15 +181,30 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   z-index: 110;
 }
 
-/* Main area — fills the window now that the sidebar is gone. */
+/* Main area — fills the window with the unified 24x24px dot-matrix studio backdrop. */
 .main {
   flex: 1;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background: var(--vignette);
+  background:
+    radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px),
+    var(--vignette);
+  background-size: 24px 24px, 100% 100%;
   min-width: 0;
   position: relative;
+}
+
+/* Subtle ambient voxel particles behind spacious screens (Library, Create Hub, Account) */
+.ambient-backdrop-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.56;
+  display: block;
 }
 
 /* Soft bottom vignette scrim so scrolled content dissolves cleanly behind the floating dock */
@@ -546,6 +561,8 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
    matching scroll-padding-bottom keeps keyboard/anchor scrolls clear of
    the dock too. */
 .content {
+  position: relative;
+  z-index: 1;
   flex: 1;
   overflow-y: auto;
   overflow-x: hidden;
