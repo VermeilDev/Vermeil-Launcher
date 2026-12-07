@@ -45,8 +45,8 @@ export const KEYBINDS: KeybindAction[] = [
   },
   {
     id: "toggle_pin_selector",
-    label: "Toggle pin selector",
-    description: "Open the floating pin carousel for quick instance switching",
+    label: "Quick switch palette",
+    description: "Open the Spotlight switcher for pinned favorites and instances",
     default: "Ctrl+P",
   },
   {

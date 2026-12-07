@@ -6,15 +6,11 @@ import {
   activeScreen,
   setActiveScreen,
   Screen,
-  instances,
   setActiveInstanceId,
   gameRunning,
   setGameRunning,
   showToast,
-  pinnedInstanceIds,
   pinSelectorOpen,
-  setPinSelectorOpen,
-  setInitialInstanceTab,
   dockHidden,
   autoHideDockSetting,
   dockPagination,
@@ -22,7 +18,6 @@ import {
   paginationScrollMode,
   activeDownloadCount,
 } from "../App";
-import { resolveAssetUrl } from "../lib/assets";
 import {
   IconHome,
   IconGrid,
@@ -30,15 +25,8 @@ import {
   IconShirt,
   IconPlus,
   IconDownload,
-  IconX,
 } from "./Icons";
 import { stopInstance } from "../ipc/commands";
-import {
-  openPinInstancesModal,
-  closePinInstancesModal,
-  pinInstancesModalOpen,
-  MAX_PINS,
-} from "../modals/PinInstancesModal";
 
 /**
  * Compact smoked-glass pagination bar with prev/next arrows, hardware dot
@@ -306,26 +294,7 @@ const FloatingDock: Component = () => {
     });
   });
 
-  createEffect(() => {
-    if (!pinSelectorOpen()) return;
-    const onMouseDown = (e: MouseEvent) => {
-      if (e.button !== 0) return;
-      if (pinInstancesModalOpen()) return;
-      if (dockEl && !dockEl.contains(e.target as Node)) {
-        setPinSelectorOpen(false);
-      }
-    };
-    const timer: number = window.setTimeout(() => {
-      window.addEventListener("mousedown", onMouseDown);
-    }, 50);
-
-    onCleanup(() => {
-      window.clearTimeout(timer);
-      window.removeEventListener("mousedown", onMouseDown);
-    });
-  });
-
-  const hidden = () => effectiveDockHidden() && !nearBottom() && !pinSelectorOpen();
+  const hidden = () => effectiveDockHidden() && !nearBottom();
 
   const DockKey = (props: { screens: Screen[]; target: Screen; icon: any; label: string }) => (
     <button
@@ -342,34 +311,6 @@ const FloatingDock: Component = () => {
       {props.icon}
     </button>
   );
-
-  const loaderLabel = (t: string) => {
-    switch (t) {
-      case "neoforge": return "NeoForge";
-      case "forge": return "Forge";
-      case "fabric": return "Fabric";
-      case "quilt": return "Quilt";
-      case "vanilla": return "Vanilla";
-      default: return t;
-    }
-  };
-
-  const pinnedInstances = () => {
-    const list = instances();
-    if (!list) return [];
-    const ids = pinnedInstanceIds();
-    return ids
-      .map((id) => list.find((inst) => inst.id === id))
-      .filter((inst): inst is NonNullable<typeof inst> => !!inst);
-  };
-
-  const openPinned = (id: string) => {
-    closePinInstancesModal();
-    setActiveInstanceId(id);
-    setInitialInstanceTab("content");
-    setActiveScreen("mods");
-    setPinSelectorOpen(false);
-  };
 
   type CenterMode = "stop" | "create";
   const centerMode = createMemo<CenterMode>(() => (gameRunning() ? "stop" : "create"));
@@ -437,12 +378,11 @@ const FloatingDock: Component = () => {
         </Show>
 
         <div
-          class={`dock-shell ${pinSelectorOpen() ? "pin-mode" : ""} ${hidden() ? "dock-hidden" : ""}`}
+          class={`dock-shell ${hidden() ? "dock-hidden" : ""}`}
           ref={dockEl}
         >
-          {/* NAV MODE: Compact 2 | 1 | 2 + Dynamic Live Downloads Wing */}
-          <Show when={!pinSelectorOpen()}>
-            <div class="dock-row">
+          {/* Compact 2 | 1 | 2 + Dynamic Live Downloads Wing */}
+          <div class="dock-row">
               <DockKey screens={["home"]} target="home" icon={<IconHome />} label="Home" />
               <DockKey
                 screens={isCenterActive() ? ["library"] : ["library", "mods"]}
@@ -492,83 +432,7 @@ const FloatingDock: Component = () => {
                   <span class="dl-live-info">{activeDownloadCount()}</span>
                 </button>
               </div>
-            </div>
-          </Show>
-
-          {/* PIN SELECTOR MODE (Ctrl+P) */}
-          <Show when={pinSelectorOpen()}>
-            <div class="pin-shelf">
-              <Show
-                when={pinnedInstances().length > 0}
-                fallback={
-                  <div class="pin-empty-hint">
-                    <span class="pin-empty-title">Pin up to {MAX_PINS} instances</span>
-                    <span class="pin-empty-sub">Quick-launch favorites from the dock</span>
-                  </div>
-                }
-              >
-                <For each={pinnedInstances()}>
-                  {(inst) => {
-                    const iconSrc = () => resolveAssetUrl(inst.icon);
-                    const loader = inst.loader?.type || "vanilla";
-                    const tooltip = `${inst.name} · ${inst.game_version} ${loaderLabel(loader)}`;
-                    return (
-                      <button
-                        type="button"
-                        class={`pin-key loader-${loader}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => openPinned(inst.id)}
-                        data-dock-tip={tooltip}
-                      >
-                        <span class="pin-badge">
-                          <Show
-                            when={iconSrc()}
-                            fallback={inst.name.trim().charAt(0).toUpperCase() || "?"}
-                          >
-                            <img
-                              src={iconSrc()!}
-                              alt=""
-                              draggable={false}
-                              onError={(e) => {
-                                e.currentTarget.style.display = "none";
-                              }}
-                            />
-                          </Show>
-                        </span>
-                        <span class="pin-key-name">{inst.name}</span>
-                      </button>
-                    );
-                  }}
-                </For>
-              </Show>
-
-              <div class="dock-divider" />
-
-              <button
-                type="button"
-                class="dock-key"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => openPinInstancesModal()}
-                data-dock-tip="Manage Pins"
-                aria-label="Manage Pins"
-              >
-                <IconPlus />
-              </button>
-              <button
-                type="button"
-                class="dock-key"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  closePinInstancesModal();
-                  setPinSelectorOpen(false);
-                }}
-                data-dock-tip="Close Pins (Esc)"
-                aria-label="Close Pins"
-              >
-                <IconX />
-              </button>
-            </div>
-          </Show>
+          </div>
         </div>
       </div>
     </>

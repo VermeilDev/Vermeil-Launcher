@@ -12,6 +12,8 @@ import {
   refetchInstances,
   refreshPinnedInstanceIds,
   pinnedInstanceIds,
+  setPinSelectorOpen,
+  togglePinInstance,
   downloads,
   ensureAccountOrPrompt,
   gameRunning,
@@ -54,7 +56,6 @@ import SelectionDock from "../components/SelectionDock";
 import { loaderBadgeClass, loaderLabel } from "../lib/loader";
 import { resolveAssetUrl } from "../lib/assets";
 import { formatMemoryGb, formatSize } from "../lib/format";
-import { openPinInstancesModal } from "../modals/PinInstancesModal";
 
 /** Library sort modes. Persisted in localStorage so the choice sticks between
  *  sessions (a pure view preference — kept out of the launcher settings file to
@@ -439,19 +440,18 @@ const Library: Component = () => {
           </div>
 
           <div class="cart-cover-tags">
-            <Show when={pinnedSet().has(inst.id)}>
-              <span
-                class="badge badge--pinned tip-below"
-                data-tip="Pinned to dock"
-                style="cursor: pointer;"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openPinInstancesModal();
-                }}
-              >
-                <IconPin />
-              </span>
-            </Show>
+            <button
+              type="button"
+              class={`badge ${pinnedSet().has(inst.id) ? "badge--pinned" : "badge--pin-ghost"} tip-below`}
+              data-tip={pinnedSet().has(inst.id) ? "Unpin instance" : "Pin instance"}
+              aria-label={pinnedSet().has(inst.id) ? `Unpin ${inst.name}` : `Pin ${inst.name}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                togglePinInstance(inst.id, inst.name);
+              }}
+            >
+              <IconPin />
+            </button>
             <Show when={hasSource}>
               <span
                 class={`badge badge--source ${isCurseForge ? "badge--curseforge" : "badge--modrinth"} tip-below`}
@@ -585,8 +585,8 @@ const Library: Component = () => {
               <div class="library-header-meta">
                 <span
                   class="library-meta-link tip-below"
-                  data-tip="Manage pins"
-                  onClick={openPinInstancesModal}
+                  data-tip="Quick Switch (Ctrl+P)"
+                  onClick={() => setPinSelectorOpen(true)}
                 >
                   {pinnedList().length} pinned
                 </span>
@@ -654,11 +654,15 @@ const Library: Component = () => {
             <div class="section-label section-label--row">
               <div style="display:flex;align-items:center;gap:8px;">
                 <span class="card-section-tag tag-settings-accent">PINNED FAVORITES ({pinnedList().length})</span>
-                <span style="color:var(--text-muted);font-size:var(--fs-xs);">Quick-launch on floating dock</span>
+                <span style="color:var(--text-muted);font-size:var(--fs-xs);">Quick-launch with Ctrl+P</span>
               </div>
-              <button class="btn btn--sm btn--subtle" onClick={openPinInstancesModal}>
-                <IconPin />
-                <span>Manage Pins</span>
+              <button
+                type="button"
+                class="btn btn--sm btn--subtle"
+                onClick={() => setPinSelectorOpen(true)}
+              >
+                <IconSearch />
+                <span>Quick Switch</span>
               </button>
             </div>
 
@@ -666,111 +670,91 @@ const Library: Component = () => {
               <For each={pinnedList()}>
                 {(inst) => renderInstanceCard(inst)}
               </For>
-              <Show when={pinnedList().length < 6}>
-                <div
-                  class="add-card"
-                  onClick={openPinInstancesModal}
-                >
-                  <div class="add-card-thumb">
-                    <IconPin />
-                  </div>
-                  <div class="add-card-body">
-                    <span class="add-card-title">Pin instance</span>
-                    <span class="add-card-sub">Quick dock access</span>
-                  </div>
-                </div>
-              </Show>
             </div>
           </div>
         </Show>
 
-        {/* ═══ SHELF 2: OTHER INSTANCES (OR SEARCH/FILTER RESULTS) ═══ */}
-        <div class="library-section-shelf">
-          <div class="section-label section-label--row">
-            <Show when={search() || loaderFilter() !== "all"} fallback={
-              <Show when={pinnedList().length > 0} fallback={
-                <div style="display:flex;align-items:center;gap:8px;">
-                  <span class="card-section-tag tag-settings-cloud">ALL INSTANCES ({allList().length})</span>
-                  <span style="color:var(--text-muted);font-size:var(--fs-xs);">
-                    {allList().length === 0 ? "Create or import an instance to begin" : "Complete library"}
-                  </span>
-                </div>
+        {/* ═══ SHELF 2: OTHER INSTANCES (OR SEARCH/FILTER RESULTS — hidden when all instances are pinned) ═══ */}
+        <Show when={Boolean(search() || loaderFilter() !== "all") || pinnedList().length === 0 || unpinnedList().length > 0}>
+          <div class="library-section-shelf">
+            <div class="section-label section-label--row">
+              <Show when={search() || loaderFilter() !== "all"} fallback={
+                <Show when={pinnedList().length > 0} fallback={
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="card-section-tag tag-settings-cloud">ALL INSTANCES ({allList().length})</span>
+                    <span style="color:var(--text-muted);font-size:var(--fs-xs);">
+                      {allList().length === 0 ? "Create or import an instance to begin" : "Complete library"}
+                    </span>
+                  </div>
+                }>
+                  <div style="display:flex;align-items:center;gap:8px;">
+                    <span class="card-section-tag tag-settings-cloud">OTHER INSTANCES ({unpinnedList().length})</span>
+                    <span style="color:var(--text-muted);font-size:var(--fs-xs);">Standard library</span>
+                  </div>
+                </Show>
               }>
                 <div style="display:flex;align-items:center;gap:8px;">
-                  <span class="card-section-tag tag-settings-cloud">OTHER INSTANCES ({unpinnedList().length})</span>
-                  <span style="color:var(--text-muted);font-size:var(--fs-xs);">Standard library</span>
+                  <span class="card-section-tag tag-settings-cloud">RESULTS ({filteredInstances().length})</span>
+                  <span style="color:var(--text-muted);font-size:var(--fs-xs);">
+                    Matching "{search() || loaderFilter()}"
+                  </span>
                 </div>
+                <button
+                  class="btn btn--sm btn--ghost"
+                  onClick={() => { setSearch(""); setLoaderFilter("all"); }}
+                >
+                  Clear Filters
+                </button>
               </Show>
-            }>
-              <div style="display:flex;align-items:center;gap:8px;">
-                <span class="card-section-tag tag-settings-cloud">RESULTS ({filteredInstances().length})</span>
-                <span style="color:var(--text-muted);font-size:var(--fs-xs);">
-                  Matching "{search() || loaderFilter()}"
-                </span>
-              </div>
-              <button
-                class="btn btn--sm btn--ghost"
-                onClick={() => { setSearch(""); setLoaderFilter("all"); }}
-              >
-                Clear Filters
-              </button>
-            </Show>
-          </div>
+            </div>
 
-          <Show
-            when={Boolean(search() || loaderFilter() !== "all")}
-            fallback={
-              <div class="card-grid">
-                <For each={pinnedList().length > 0 ? unpinnedList() : allList()}>
-                  {(inst) => renderInstanceCard(inst)}
-                </For>
-
-                {/* Add instance card */}
-                <div class="add-card" onClick={() => setActiveScreen("create-choose")}>
-                  <div class="add-card-thumb">
-                    <IconPlus />
-                  </div>
-                  <div class="add-card-body">
-                    <span class="add-card-title">New instance</span>
-                    <span class="add-card-sub">Create or import</span>
-                  </div>
-                </div>
-              </div>
-            }
-          >
             <Show
-              when={filteredInstances().length > 0}
+              when={Boolean(search() || loaderFilter() !== "all")}
               fallback={
-                <div style="padding:var(--space-6);text-align:center;background:var(--surface-panel);border:1px dashed var(--border);border-radius:var(--radius-md);color:var(--text-muted);font-size:var(--fs-sm);">
-                  No instances match your filter.
-                  <button
-                    class="btn btn--sm btn--neutral"
-                    style="margin-left:var(--space-2);"
-                    onClick={() => { setSearch(""); setLoaderFilter("all"); }}
-                  >
-                    Reset Filters
-                  </button>
+                <div class="card-grid">
+                  <For each={pinnedList().length > 0 ? unpinnedList() : allList()}>
+                    {(inst) => renderInstanceCard(inst)}
+                  </For>
+
+                  {/* Onboarding add card — shown only when the library has no instances yet */}
+                  <Show when={allList().length === 0}>
+                    <div class="add-card" onClick={() => setActiveScreen("create-choose")}>
+                      <div class="add-card-thumb">
+                        <IconPlus />
+                      </div>
+                      <div class="add-card-body">
+                        <span class="add-card-title">New instance</span>
+                        <span class="add-card-sub">Create or import</span>
+                      </div>
+                    </div>
+                  </Show>
                 </div>
               }
             >
-              <div class="card-grid">
-                <For each={filteredInstances()}>
-                  {(inst) => renderInstanceCard(inst)}
-                </For>
-
-                <div class="add-card" onClick={() => setActiveScreen("create-choose")}>
-                  <div class="add-card-thumb">
-                    <IconPlus />
+              <Show
+                when={filteredInstances().length > 0}
+                fallback={
+                  <div style="padding:var(--space-6);text-align:center;background:var(--surface-panel);border:1px dashed var(--border);border-radius:var(--radius-md);color:var(--text-muted);font-size:var(--fs-sm);">
+                    No instances match your filter.
+                    <button
+                      class="btn btn--sm btn--neutral"
+                      style="margin-left:var(--space-2);"
+                      onClick={() => { setSearch(""); setLoaderFilter("all"); }}
+                    >
+                      Reset Filters
+                    </button>
                   </div>
-                  <div class="add-card-body">
-                    <span class="add-card-title">New instance</span>
-                    <span class="add-card-sub">Create or import</span>
-                  </div>
+                }
+              >
+                <div class="card-grid">
+                  <For each={filteredInstances()}>
+                    {(inst) => renderInstanceCard(inst)}
+                  </For>
                 </div>
-              </div>
+              </Show>
             </Show>
-          </Show>
-        </div>
+          </div>
+        </Show>
 
         {/* ═══ BENTO SECONDARY DECK (RECENT SCREENSHOTS + TELEMETRY HUB) ═══ */}
         <div class="library-bento-grid">

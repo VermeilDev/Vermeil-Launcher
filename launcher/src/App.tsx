@@ -63,10 +63,10 @@ import ManualDownloadModal from "./components/ManualDownloadModal";
 import UpdateBanner from "./components/UpdateBanner";
 import CrashReportModal, { showCrashReport } from "./components/CrashReportModal";
 import OnboardingWizard, { openOnboarding } from "./modals/OnboardingWizard";
-import PinInstancesModal, { pinInstancesModalOpen, closePinInstancesModal } from "./modals/PinInstancesModal";
+import QuickSwitchPalette from "./modals/QuickSwitchPalette";
 import InstancePickerModal, { instancePickerModalOpen, closeInstancePickerModal } from "./modals/InstancePickerModal";
 import ServerRoutingModal, { serverRoutingModalOpen, closeServerRoutingModal } from "./modals/ServerRoutingModal";
-import { listInstances, getActiveAccount, getSettings, invalidateIpcCache, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
+import { listInstances, getActiveAccount, getSettings, saveSettings, invalidateIpcCache, getSkinProfile, getIngameCape, listCustomCapes, showWindow, loadDownloadHistory, saveDownloadHistory, isGoogleCloudConnected, setThemeIcon, type LocalSkin, type SkinVariant, type CustomCape, type Instance, type LauncherSettings } from "./ipc/commands";
 import { listen } from "@tauri-apps/api/event";
 import { checkForUpdates } from "./services/updater";
 import { loadFavorites } from "./services/favorites";
@@ -706,14 +706,43 @@ export async function applyRuntimeSettings(s: LauncherSettings) {
   window.dispatchEvent(new CustomEvent("vermeil-settings-changed"));
 }
 
-/** Re-load pin list from disk. Called on startup, after the pin manager modal
- *  saves changes, and after instance creation/deletion. */
+/** Re-load pin list from disk. Called on startup and after instance
+ *  creation/deletion or cloud sync. */
 export async function refreshPinnedInstanceIds() {
   try {
     const s = await getSettings();
     setPinnedInstanceIds(s.sidebar_pinned_instances ?? []);
   } catch (e) {
-    console.error("Failed to load sidebar pins:", e);
+    console.error("Failed to load pinned instances:", e);
+  }
+}
+
+/** Single-click unlimited pin/unpin helper shared by the Spotlight palette,
+ *  Library cards, and the Instance header. Updates the signal optimistically
+ *  and persists to settings on disk. */
+export async function togglePinInstance(id: string, name?: string) {
+  const prev = pinnedInstanceIds();
+  const isPinned = prev.includes(id);
+  const next = isPinned ? prev.filter((p) => p !== id) : [...prev, id];
+  setPinnedInstanceIds(next);
+  try {
+    const s = await getSettings();
+    s.theme = currentTheme();
+    s.sidebar_pinned_instances = next;
+    await saveSettings(s);
+    await refreshPinnedInstanceIds();
+    if (name) {
+      showToast({
+        title: isPinned ? "Unpinned" : "Pinned",
+        message: isPinned
+          ? `Removed "${name}" from pinned favorites`
+          : `Pinned "${name}" to Quick Switch (Ctrl+P)`,
+        type: isPinned ? "info" : "success",
+      });
+    }
+  } catch (e) {
+    setPinnedInstanceIds(prev);
+    showToast({ title: "Couldn't update pin", message: String(e), type: "error" });
   }
 }
 
@@ -737,10 +766,8 @@ listen("cloud-settings-synced", async () => {
 
 export { pinnedInstanceIds };
 
-// Pin selector overlay — when true, the floating dock transforms into a
-// scrollable horizontal carousel of pinned instances. Toggled by the
-// `toggle_pin_selector` keybind (default Ctrl+P) or by the dock's center
-// button while in selector mode.
+// Spotlight quick-switch palette overlay — toggled by the `toggle_pin_selector`
+// keybind (default Ctrl+P) or clicking the pinned indicator in Library.
 const [pinSelectorOpen, setPinSelectorOpen] = createSignal(false);
 export { pinSelectorOpen, setPinSelectorOpen };
 
@@ -1127,10 +1154,6 @@ const App: Component = () => {
           setPaginationScrollMode(false);
           return;
         }
-        if (pinInstancesModalOpen()) {
-          closePinInstancesModal();
-          return;
-        }
         if (instancePickerModalOpen()) {
           closeInstancePickerModal();
           return;
@@ -1206,7 +1229,7 @@ const App: Component = () => {
       <UpdateBanner />
       <CrashReportModal />
       <OnboardingWizard />
-      <PinInstancesModal />
+      <QuickSwitchPalette />
       <InstancePickerModal />
       <ServerRoutingModal />
       <Toasts />
