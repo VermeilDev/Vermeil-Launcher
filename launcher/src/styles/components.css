@@ -5231,8 +5231,9 @@ select.field-input[size] { appearance: none; }
   flex-shrink: 0;
 }
 
-/* ── Unified Instance Shell (Slim Top Bar + Full-Width Canvas — Zero Left Rail) ── */
-.instance-screen {
+/* ── Unified Instance & Modpacks Shell (Slim Top Bar + Full-Width Canvas — Zero Left Rail) ── */
+.instance-screen,
+.modpack-workbench-screen {
   display: flex;
   flex-direction: column;
   flex: 1;
@@ -7759,6 +7760,195 @@ select.field-input[size] { appearance: none; }
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+/* ── Browse Modpacks Workbench & Inspector Extensions ── */
+.mp-tab-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.mp-tab-ico svg {
+  width: 14px;
+  height: 14px;
+}
+.mp-tab-ico--mr { color: var(--source-modrinth, #1bd96a); }
+.mp-tab-ico--cf { color: var(--source-curseforge, #f16436); }
+.mp-tab-ico--fav { color: #f06292; }
+
+.inst-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+  box-shadow: none;
+}
+.inst-status-pill svg {
+  width: 10px;
+  height: 10px;
+}
+.inst-status-pill--installed {
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+  color: var(--success);
+}
+
+.mp-row-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.mp-row-ver {
+  min-width: auto;
+  max-width: 112px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.mp-confirm-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  margin-bottom: 10px;
+  border-radius: var(--radius-md);
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 34%, transparent);
+  flex-shrink: 0;
+}
+.mp-confirm-info {
+  font-size: 12px;
+  color: var(--text);
+  min-width: 0;
+}
+.mp-confirm-info strong {
+  color: var(--text-bright);
+  font-weight: 700;
+}
+.mp-confirm-acts {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.mp-ledger-skeleton {
+  pointer-events: none;
+  cursor: default;
+}
+.mp-skel-ico {
+  width: 34px;
+  height: 34px;
+  border-radius: 8px;
+  background: var(--surface-raised);
+  flex-shrink: 0;
+  animation: mp-skel-pulse 1.5s ease-in-out infinite;
+}
+.mp-skel-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.mp-skel-line {
+  height: 10px;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  animation: mp-skel-pulse 1.5s ease-in-out infinite;
+}
+.mp-skel-line--title { width: 34%; height: 11px; }
+.mp-skel-line--desc { width: 64%; opacity: 0.7; }
+.mp-skel-pill {
+  width: 66px;
+  height: 18px;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  flex-shrink: 0;
+  animation: mp-skel-pulse 1.5s ease-in-out infinite;
+}
+.mp-skel-btn {
+  width: 72px;
+  height: 25px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-raised);
+  flex-shrink: 0;
+  animation: mp-skel-pulse 1.5s ease-in-out infinite;
+}
+@keyframes mp-skel-pulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.85; }
+}
+
+.mod-insp-installed-box {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 10px 11px;
+  border-radius: var(--radius-sm);
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 28%, transparent);
+}
+.mod-insp-installed-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--success);
+}
+.mod-insp-installed-head svg {
+  width: 13px;
+  height: 13px;
+  flex-shrink: 0;
+}
+.mod-insp-installed-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.mod-insp-installed-chip {
+  appearance: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--surface-sunken) 85%, transparent);
+  border: 1px solid color-mix(in srgb, var(--success) 24%, var(--border));
+  color: var(--text-bright);
+  font-family: var(--font);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.mod-insp-installed-chip span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mod-insp-installed-chip svg {
+  width: 12px;
+  height: 12px;
+  flex-shrink: 0;
+  color: var(--success);
+}
+.mod-insp-installed-chip:hover {
+  background: var(--surface-raised);
+  border-color: var(--success);
 }
 
 /* ── Instance Content Deck (Legacy fallback) ── */

@@ -4,6 +4,8 @@
 import { Component, createSignal, createEffect, createResource, createMemo, onMount, onCleanup, For, Show } from "solid-js";
 import {
   setActiveScreen,
+  setActiveInstanceId,
+  setInitialInstanceTab,
   instances,
   showToast,
   setDockPagination,
@@ -20,24 +22,21 @@ import {
   ModHit,
 } from "../ipc/commands";
 import Dropdown, { DropdownOption } from "../components/Dropdown";
+import ModpackInspector from "../components/ModpackInspector";
 import {
   IconModrinth,
   IconCurseForge,
   IconLayers,
-  IconClock,
-  IconDownload,
   IconHeart,
   IconArrowLeft,
   IconSearch,
   IconX,
   IconCheck,
-  IconGrid,
-  IconList,
+  IconPlus,
 } from "../components/Icons";
-import { formatDownloads, formatVersionRange, formatDate } from "../lib/format";
+import { formatDownloads, formatVersionRange } from "../lib/format";
 import { resolveAssetUrl } from "../lib/assets";
 import { favoriteList, isFavorite, toggleFavoriteItem } from "../services/favorites";
-import ModpackDetailModal from "./ModpackDetailModal";
 
 const PAGE_SIZE = 12;
 
@@ -67,15 +66,18 @@ const BrowseModpacks: Component = () => {
   const [query, setQuery] = createSignal("");
   const [results, setResults] = createSignal<ModHit[]>([]);
   const [searching, setSearching] = createSignal(false);
-  const [viewMode, setViewMode] = createSignal<"grid" | "cassette">("grid");
   const [confirmPack, setConfirmPack] = createSignal<{ pack: ModHit; versionId?: string } | null>(null);
-  const [detailPack, setDetailPack] = createSignal<ModHit | null>(null);
+  const [selectedPackId, setSelectedPackId] = createSignal<string | null>(null);
   const [page, setPage] = createSignal(1);
   const [totalHits, setTotalHits] = createSignal(0);
   const [sortBy, setSortBy] = createSignal("relevance");
   const [loaderFilter, setLoaderFilter] = createSignal("");
   const [versionFilter, setVersionFilter] = createSignal("");
   const [modSource, setModSource] = createSignal<"modrinth" | "curseforge" | "favorites">("modrinth");
+
+  const favoriteModpacksCount = createMemo(
+    () => favoriteList().filter((f) => f.category === "modpack").length
+  );
 
   const [gameVersionsList] = createResource(async () => {
     try {
@@ -103,6 +105,7 @@ const BrowseModpacks: Component = () => {
   const handleSourceSelect = (source: "modrinth" | "curseforge" | "favorites") => {
     if (modSource() === source) return;
     setModSource(source);
+    setSelectedPackId(null);
     setResults([]);
     setPage(1);
     doSearch(query(), 1);
@@ -210,26 +213,44 @@ const BrowseModpacks: Component = () => {
   const goPage = (p: number) => {
     if (p < 1 || p > totalPages() || p === page()) return;
     setPage(p);
+    setSelectedPackId(null);
     clearTimeout(pageTimeout);
     pageTimeout = window.setTimeout(() => {
       doSearch(query(), p);
-      const contentEl = document.querySelector(".content");
-      if (contentEl) contentEl.scrollTo({ top: 0, behavior: "smooth" });
     }, 150);
   };
 
   const handleFilterChange = () => {
     setPage(1);
+    setSelectedPackId(null);
     doSearch(query(), 1);
   };
 
-  // Initial load
+  const hasActiveFilters = () =>
+    Boolean(query() || loaderFilter() || versionFilter() || sortBy() !== "relevance");
+
+  const resetAllFilters = () => {
+    setQuery("");
+    setLoaderFilter("");
+    setVersionFilter("");
+    setSortBy("relevance");
+    handleFilterChange();
+  };
+
+  // Re-run favorites view reactively if user unfavorites an item while on Favorites tab
+  createEffect(() => {
+    favoriteList();
+    if (modSource() === "favorites") {
+      doSearch(query(), page());
+    }
+  });
+
   onMount(() => {
     setDockHidden(true);
     doSearch("", 1);
   });
 
-  // Sync dock pagination
+  // Sync native centered Pagination Dock
   createEffect(() => {
     if (totalPages() > 1) {
       setDockPagination({ current: page(), total: totalPages(), onPageChange: goPage });
@@ -237,6 +258,7 @@ const BrowseModpacks: Component = () => {
       setDockPagination(null);
     }
   });
+
   onCleanup(() => {
     setDockHidden(false);
     setDockPagination(null);
@@ -279,469 +301,310 @@ const BrowseModpacks: Component = () => {
     });
   };
 
+  /** Resolved modpack currently displayed in the live right-hand Inspector. */
+  const inspectedPack = createMemo<ModHit | null>(() => {
+    const list = results();
+    if (searching() || list.length === 0) return null;
+    const id = selectedPackId();
+    return (id ? list.find((p) => p.project_id === id) : undefined) || list[0];
+  });
+
   return (
-    <div class="screen-enter browse-modpacks-screen">
-      {/* Sticky Top Deck: Pinned Header Line + Unified 1-Row Toolbar */}
-      <div class="modpack-sticky-deck">
-        <div class="modpack-header-bar">
-          <div class="modpack-header-left">
-            <button
-              type="button"
-              class="btn modpack-back-btn"
-              onClick={() => setActiveScreen("create-choose")}
-            >
-              <IconArrowLeft /> Back
-            </button>
-            <div class="modpack-title-line">
-              <h1 class="modpack-title">Browse Modpacks</h1>
-              <span class="tag-badge tag-badge--modpack">CURATED EXPERIENCES</span>
-            </div>
-          </div>
-          <div class="modpack-header-count">
-            <strong class="modpack-count-bold">{totalHits().toLocaleString()}</strong> modpacks found
-          </div>
+    <div class="screen-enter modpack-workbench-screen">
+      {/* ═══ SLIM 50px UNIFIED TOP HEADER (MATCHES INSTANCE SCREEN) ═══ */}
+      <header class="inst-top-header">
+        <div class="inst-top-left">
+          <button
+            type="button"
+            class="inst-top-back tip-below tip-left"
+            onClick={() => setActiveScreen("create-choose")}
+            data-tip="Back to setup"
+            aria-label="Back to create instance"
+          >
+            <IconArrowLeft />
+          </button>
+          <span class="inst-top-title">Browse Modpacks</span>
+          <span class="inst-top-pill">
+            {modSource() === "curseforge" && totalHits() >= 10000
+              ? "10,000+ packs"
+              : `${totalHits().toLocaleString()} ${totalHits() === 1 ? "pack" : "packs"}`}
+          </span>
         </div>
 
-        {/* Unified Sleek 1-Row Control Toolbar */}
-        <div class="modpack-unified-toolbar">
-          <div class="modpack-source-tabs">
-            <button
-              type="button"
-              class={`modpack-source-tab tab-fav tip-below ${modSource() === "favorites" ? "active" : ""}`}
-              onClick={() => handleSourceSelect("favorites")}
-              data-tip="Favorites"
-              aria-label="Favorites"
-            >
+        <nav class="inst-top-nav" aria-label="Modpack sources">
+          <button
+            type="button"
+            class={`inst-top-tab ${modSource() === "modrinth" ? "active" : ""}`}
+            onClick={() => handleSourceSelect("modrinth")}
+          >
+            <span class="mp-tab-ico mp-tab-ico--mr"><IconModrinth /></span>
+            <span>Modrinth</span>
+          </button>
+          <button
+            type="button"
+            class={`inst-top-tab ${modSource() === "curseforge" ? "active" : ""}`}
+            onClick={() => handleSourceSelect("curseforge")}
+          >
+            <span class="mp-tab-ico mp-tab-ico--cf"><IconCurseForge /></span>
+            <span>CurseForge</span>
+          </button>
+          <button
+            type="button"
+            class={`inst-top-tab ${modSource() === "favorites" ? "active" : ""}`}
+            onClick={() => handleSourceSelect("favorites")}
+          >
+            <span class={`mp-tab-ico ${modSource() === "favorites" ? "mp-tab-ico--fav" : ""}`}>
               <IconHeart filled={modSource() === "favorites"} />
-            </button>
-            <button
-              type="button"
-              class={`modpack-source-tab tab-mr ${modSource() === "modrinth" ? "active" : ""}`}
-              onClick={() => handleSourceSelect("modrinth")}
-            >
-              <IconModrinth />
-              <span>Modrinth</span>
-            </button>
-            <button
-              type="button"
-              class={`modpack-source-tab tab-cf ${modSource() === "curseforge" ? "active" : ""}`}
-              onClick={() => handleSourceSelect("curseforge")}
-            >
-              <IconCurseForge />
-              <span>CurseForge</span>
-            </button>
-          </div>
-
-          <div class="inst-search-input-wrap">
-            <span class="inst-search-icon">
-              <IconSearch />
             </span>
-            <input
-              type="text"
-              class="field-control inst-search-input"
-              placeholder={
-                modSource() === "favorites"
-                  ? "Search favorite modpacks..."
-                  : modSource() === "modrinth"
-                  ? "Search Modrinth modpacks..."
-                  : "Search CurseForge modpacks..."
-              }
-              value={query()}
-              onInput={(e) => handleSearchInput(e.currentTarget.value)}
-            />
-            <Show when={query().length > 0}>
-              <button
-                type="button"
-                class="inst-search-clear tip-below"
-                onClick={clearSearch}
-                data-tip="Clear search"
-                aria-label="Clear search"
-              >
-                <IconX />
-              </button>
+            <span>Favorites</span>
+            <Show when={favoriteModpacksCount() > 0}>
+              <span class="inst-top-tab-count">{favoriteModpacksCount()}</span>
             </Show>
-          </div>
+          </button>
+        </nav>
 
-          <div class="modpack-toolbar-filters">
-            <Dropdown
-              prefix="Loader: "
-              value={loaderFilter()}
-              options={LOADER_OPTIONS}
-              onChange={(v) => {
-                setLoaderFilter(v);
-                handleFilterChange();
-              }}
-              width="125px"
-            />
-            <Dropdown
-              prefix="Version: "
-              value={versionFilter()}
-              options={versionOptions()}
-              searchable={true}
-              searchPlaceholder="Search versions..."
-              emptyMessage="No matching versions"
-              onChange={(v) => {
-                setVersionFilter(v);
-                handleFilterChange();
-              }}
-              width="140px"
-            />
-            <Dropdown
-              prefix="Sort: "
-              value={sortBy()}
-              options={SORT_OPTIONS}
-              onChange={(v) => {
-                setSortBy(v);
-                handleFilterChange();
-              }}
-              width="140px"
-            />
-
-            <div class="view-mode-tabs">
-              <button
-                type="button"
-                class={`view-mode-btn tip-below ${viewMode() === "grid" ? "active" : ""}`}
-                onClick={() => setViewMode("grid")}
-                data-tip="Grid view"
-                aria-label="Grid view"
-              >
-                <IconGrid />
-              </button>
-              <button
-                type="button"
-                class={`view-mode-btn tip-below tip-right ${viewMode() === "cassette" ? "active" : ""}`}
-                onClick={() => setViewMode("cassette")}
-                data-tip="Compact view"
-                aria-label="Compact view"
-              >
-                <IconList />
-              </button>
-            </div>
-
-            <Show when={query() || loaderFilter() || versionFilter() || sortBy() !== "relevance"}>
-              <button
-                type="button"
-                class="btn inst-panel-btn inst-action-btn"
-                onClick={() => {
-                  setQuery("");
-                  setLoaderFilter("");
-                  setVersionFilter("");
-                  setSortBy("relevance");
-                  handleFilterChange();
-                }}
-              >
-                Reset
-              </button>
-            </Show>
-          </div>
-        </div>
-      </div>
-
-      {/* Duplicate Instance Confirmation Dialog */}
-      <Show when={confirmPack()}>
-        <div class="modpack-confirm-banner panel panel--bracketed">
-          <div class="modpack-confirm-content">
-            <div class="modpack-confirm-msg">
-              You already have <strong>{getInstallCount(confirmPack()!.pack.project_id)}</strong> instance(s)
-              of <strong>{confirmPack()!.pack.title}</strong> installed:
-            </div>
-            <div class="modpack-confirm-instances">
-              <For each={getInstalledInstances(confirmPack()!.pack.project_id)}>
-                {(inst) => <span class="modpack-confirm-inst-tag">• {inst.name}</span>}
-              </For>
-            </div>
-          </div>
-          <div class="modpack-confirm-actions">
+        <div class="inst-top-right">
+          <Show when={hasActiveFilters()}>
             <button
               type="button"
-              class="btn btn--primary btn--sm"
-              onClick={() => doInstall(confirmPack()!.pack, confirmPack()!.versionId)}
+              class="btn btn--sm"
+              onClick={resetAllFilters}
             >
-              Install Another Instance
+              Reset filters
             </button>
-            <button
-              type="button"
-              class="btn btn--ghost btn--sm"
-              onClick={() => setConfirmPack(null)}
-            >
-              Cancel
-            </button>
-          </div>
+          </Show>
         </div>
-      </Show>
+      </header>
 
-      {/* Results Container (Bento Grid or Bento Cassette) */}
-      <div class="modpack-grid-container">
-        <Show when={searching()}>
-          <div class={viewMode() === "grid" ? "modpack-bento-grid" : "modpack-bento-cassette"}>
-            <For each={Array.from({ length: PAGE_SIZE })}>
-              {() => (
-                <Show
-                  when={viewMode() === "grid"}
-                  fallback={
-                    <div class="modpack-cassette-skeleton">
-                      <div class="skeleton-icon" style="width: 44px; height: 44px;" />
-                      <div class="skeleton-title-wrap" style="flex: 1;">
-                        <div class="skeleton-line skeleton-title" />
-                        <div class="skeleton-line skeleton-desc-1" />
-                      </div>
-                      <div class="skeleton-btn" style="width: 60px; height: 26px;" />
-                    </div>
-                  }
-                >
-                  <div class="modpack-card-skeleton">
-                    <div class="skeleton-header">
-                      <div class="skeleton-icon" />
-                      <div class="skeleton-title-wrap">
-                        <div class="skeleton-line skeleton-title" />
-                        <div class="skeleton-line skeleton-author" />
-                      </div>
-                    </div>
-                    <div class="skeleton-line skeleton-desc-1" />
-                    <div class="skeleton-line skeleton-desc-2" />
-                    <div class="skeleton-tags">
-                      <div class="skeleton-tag" />
-                      <div class="skeleton-tag" />
-                    </div>
-                    <div class="skeleton-footer">
-                      <div class="skeleton-meta" />
-                      <div class="skeleton-btn" />
-                    </div>
-                  </div>
-                </Show>
-              )}
-            </For>
-          </div>
-        </Show>
-
-        <Show when={!searching() && results().length === 0}>
-          <div class="modpack-empty-panel panel panel--bracketed">
-            <div class="modpack-empty-icon">
-              <Show when={modSource() === "favorites"} fallback={<IconLayers />}>
-                <IconHeart />
-              </Show>
-            </div>
-            <h3 class="modpack-empty-title">
-              {modSource() === "favorites" ? "No Favorite Modpacks" : "No Modpacks Found"}
-            </h3>
-            <p class="modpack-empty-desc">
-              <Show
-                when={query()}
-                fallback={
-                  modSource() === "favorites"
-                    ? <>You haven't added any favorite modpacks yet. Click the heart icon on any pack to bookmark it here.</>
-                    : <>No results found for the selected loader and version filters.</>
-                }
-              >
-                No modpacks match "<strong>{query()}</strong>". Try checking for spelling errors or
-                removing filters.
-              </Show>
-            </p>
-            <Show when={query() || loaderFilter() || versionFilter()}>
-              <button
-                type="button"
-                class="btn btn--neutral btn--sm modpack-empty-reset"
-                onClick={() => {
-                  setQuery("");
-                  setLoaderFilter("");
-                  setVersionFilter("");
-                  handleFilterChange();
-                }}
-              >
-                Reset Filters
-              </button>
-            </Show>
-          </div>
-        </Show>
-
-        <Show when={!searching() && results().length > 0}>
-          <div class={viewMode() === "grid" ? "modpack-bento-grid" : "modpack-bento-cassette"}>
-            <For each={results()}>
-              {(pack) => {
-                const count = () => getInstallCount(pack.project_id);
-                const loaders = extractLoaders(pack);
-
-                return (
-                  <Show
-                    when={viewMode() === "grid"}
-                    fallback={
-                      <div
-                        class="modpack-cassette-card"
-                        onClick={() => setDetailPack(pack)}
+      {/* ═══ FULL-WIDTH 2-COLUMN WORKBENCH (LEDGER + LIVE TABBED INSPECTOR) ═══ */}
+      <div class="inst-studio-canvas inst-studio-canvas--content">
+        <div class="inst-content-workbench">
+          {/* Left Column: Filter Row + Ledger */}
+          <div class="inst-ledger-col">
+            <div class="inst-content-sticky-deck">
+              <div class="inst-unified-toolbar">
+                <div class="inst-toolbar-left">
+                  <div class="inst-search-input-wrap" style="max-width:none">
+                    <span class="inst-search-icon"><IconSearch /></span>
+                    <input
+                      type="text"
+                      class="field-control inst-search-input"
+                      placeholder={
+                        modSource() === "favorites"
+                          ? "Search favorite modpacks..."
+                          : modSource() === "modrinth"
+                          ? "Search Modrinth modpacks..."
+                          : "Search CurseForge modpacks..."
+                      }
+                      value={query()}
+                      onInput={(e) => handleSearchInput(e.currentTarget.value)}
+                    />
+                    <Show when={query().length > 0}>
+                      <button
+                        type="button"
+                        class="inst-search-clear tip-below"
+                        onClick={clearSearch}
+                        data-tip="Clear search"
+                        aria-label="Clear search"
                       >
-                        <div class="modpack-cassette-art">
+                        <IconX />
+                      </button>
+                    </Show>
+                  </div>
+                </div>
+
+                <div class="inst-toolbar-right">
+                  <Dropdown
+                    prefix="Loader: "
+                    value={loaderFilter()}
+                    options={LOADER_OPTIONS}
+                    onChange={(v) => {
+                      setLoaderFilter(v);
+                      handleFilterChange();
+                    }}
+                    width="126px"
+                  />
+                  <Dropdown
+                    prefix="Version: "
+                    value={versionFilter()}
+                    options={versionOptions()}
+                    searchable={true}
+                    searchPlaceholder="Search versions..."
+                    emptyMessage="No matching versions"
+                    onChange={(v) => {
+                      setVersionFilter(v);
+                      handleFilterChange();
+                    }}
+                    width="136px"
+                  />
+                  <Dropdown
+                    prefix="Sort: "
+                    value={sortBy()}
+                    options={SORT_OPTIONS}
+                    onChange={(v) => {
+                      setSortBy(v);
+                      handleFilterChange();
+                    }}
+                    width="148px"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Duplicate Instance Confirmation Banner */}
+            <Show when={confirmPack()}>
+              <div class="mp-confirm-banner">
+                <div class="mp-confirm-info">
+                  <span>
+                    <strong>{confirmPack()!.pack.title}</strong> is already installed ({getInstallCount(confirmPack()!.pack.project_id)} {getInstallCount(confirmPack()!.pack.project_id) === 1 ? "copy" : "copies"}).
+                  </span>
+                </div>
+                <div class="mp-confirm-acts">
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--sm"
+                    onClick={() => doInstall(confirmPack()!.pack, confirmPack()!.versionId)}
+                  >
+                    Install Another
+                  </button>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    onClick={() => setConfirmPack(null)}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </Show>
+
+            {/* Loading Skeleton Ledger */}
+            <Show when={searching()}>
+              <div class="inst-ledger">
+                <For each={Array.from({ length: PAGE_SIZE })}>
+                  {() => (
+                    <div class="inst-ledger-row mp-ledger-skeleton">
+                      <div class="mp-skel-ico" />
+                      <div class="mp-skel-main">
+                        <div class="mp-skel-line mp-skel-line--title" />
+                        <div class="mp-skel-line mp-skel-line--desc" />
+                      </div>
+                      <div class="mp-skel-pill" />
+                      <div class="mp-skel-btn" />
+                    </div>
+                  )}
+                </For>
+              </div>
+            </Show>
+
+            {/* Empty State */}
+            <Show when={!searching() && results().length === 0}>
+              <div class="browse-status-pane">
+                <div class="browse-status-icon">
+                  <Show when={modSource() === "favorites"} fallback={<IconLayers />}>
+                    <IconHeart />
+                  </Show>
+                </div>
+                <div class="browse-status-title">
+                  {modSource() === "favorites" ? "No favorite modpacks" : "No modpacks found"}
+                </div>
+                <div class="browse-status-text">
+                  <Show
+                    when={query()}
+                    fallback={
+                      modSource() === "favorites"
+                        ? "Click the heart icon on any modpack to bookmark it here for quick access."
+                        : "No modpacks match the selected loader and version filters."
+                    }
+                  >
+                    No modpacks match "{query()}". Try adjusting your search or resetting filters.
+                  </Show>
+                </div>
+                <Show when={hasActiveFilters()}>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    style="margin-top:10px"
+                    onClick={resetAllFilters}
+                  >
+                    Reset Filters
+                  </button>
+                </Show>
+              </div>
+            </Show>
+
+            {/* Populated Modpack Ledger */}
+            <Show when={!searching() && results().length > 0}>
+              <div class="inst-ledger">
+                <For each={results()}>
+                  {(pack) => {
+                    const count = () => getInstallCount(pack.project_id);
+                    const loaders = () => extractLoaders(pack);
+                    const primaryLoader = () => loaders()[0];
+                    const verRange = () => formatVersionRange(pack.versions);
+                    const rowSource = () =>
+                      ((pack as any).platform || (modSource() === "favorites" ? "modrinth" : modSource())) as
+                        | "modrinth"
+                        | "curseforge";
+                    const fav = () => isFavorite(rowSource(), pack.project_id);
+                    const isActive = () => inspectedPack()?.project_id === pack.project_id;
+                    const busy = () => isModpackQueuedOrActive(pack.project_id);
+
+                    return (
+                      <div
+                        class={`inst-ledger-row ${isActive() ? "active-inspect" : ""}`}
+                        onClick={() => setSelectedPackId(pack.project_id)}
+                      >
+                        <div class="inst-ledger-ico">
                           <Show when={pack.icon_url} fallback={<IconLayers />}>
-                            <img
-                              src={pack.icon_url!}
-                              alt=""
-                              draggable={false}
-                            />
+                            <img src={pack.icon_url!} alt="" draggable={false} />
                           </Show>
                         </div>
-                        <div class="modpack-cassette-content">
-                          <div class="modpack-cassette-top">
-                            <span class="modpack-cassette-title">{pack.title}</span>
+
+                        <div class="inst-ledger-main">
+                          <div class="inst-ledger-top">
+                            <span class="inst-ledger-name">{pack.title}</span>
                             <Show when={pack.author}>
-                              <span class="modpack-cassette-author">by {pack.author}</span>
+                              <span class="inst-ledger-author">by {pack.author}</span>
                             </Show>
                             <Show when={count() > 0}>
-                              <span class="badge badge--installed modpack-card-installed-badge">
+                              <span class="inst-status-pill inst-status-pill--installed">
                                 <IconCheck /> Installed{count() > 1 ? ` (${count()})` : ""}
                               </span>
                             </Show>
                           </div>
-                          <div class="modpack-cassette-desc">{pack.description}</div>
-                          <div class="modpack-cassette-meta">
-                            <For each={loaders}>
-                              {(l) => (
-                                <span class={`badge badge--loader badge--${l}`}>
-                                  {l.charAt(0).toUpperCase() + l.slice(1)}
-                                </span>
-                              )}
-                            </For>
-                            <Show when={formatVersionRange(pack.versions)}>
-                              <span class="badge badge--version">
-                                {formatVersionRange(pack.versions)}
+                          <div class="inst-ledger-desc">{pack.description}</div>
+                        </div>
+
+                        <div class="mp-row-pills">
+                          <Show when={primaryLoader()}>
+                            {(ldr) => (
+                              <span class="mod-card-pill">
+                                {ldr().charAt(0).toUpperCase() + ldr().slice(1)}
+                                {loaders().length > 1 ? ` +${loaders().length - 1}` : ""}
                               </span>
-                            </Show>
-                          </div>
-                        </div>
-                        <div class="modpack-cassette-actions">
-                          <div class="modpack-cassette-stats tip-left" data-tip="Downloads">
-                            <IconDownload /> {formatDownloads(pack.downloads)}
-                          </div>
-                          <div class="modpack-card-actions">
-                            <button
-                              type="button"
-                              class={`btn btn--icon btn--sm modpack-fav-btn ${isFavorite((pack as any).platform || modSource(), pack.project_id) ? "active" : ""}`}
-                              data-tip={isFavorite((pack as any).platform || modSource(), pack.project_id) ? "Unfavorite" : "Favorite"}
-                              aria-label="Toggle favorite"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                const src = (pack as any).platform || (modSource() === "favorites" ? "modrinth" : modSource());
-                                toggleFavoriteItem({
-                                  id: `${src}:${pack.project_id}`,
-                                  platform: src,
-                                  project_id: pack.project_id,
-                                  slug: pack.slug,
-                                  title: pack.title,
-                                  description: pack.description,
-                                  author: pack.author,
-                                  icon_url: pack.icon_url,
-                                  category: "modpack",
-                                  loaders: extractLoaders(pack),
-                                  versions: pack.versions || [],
-                                  version_name: pack.version_name,
-                                  date_added: new Date().toISOString(),
-                                });
-                              }}
-                            >
-                              <IconHeart filled={isFavorite((pack as any).platform || modSource(), pack.project_id)} />
-                            </button>
-                            <button
-                              type="button"
-                              class="btn btn--primary btn--sm modpack-card-install-btn"
-                              disabled={isModpackQueuedOrActive(pack.project_id)}
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleInstallClick(pack);
-                              }}
-                            >
-                              {isModpackQueuedOrActive(pack.project_id) ? "Queued" : "Install"}
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    }
-                  >
-                    <div
-                      class="modpack-card"
-                      onClick={() => setDetailPack(pack)}
-                    >
-                      {/* Top card header */}
-                      <div class="modpack-card-top">
-                        <div class="modpack-card-icon">
-                          <Show when={pack.icon_url} fallback={<IconLayers />}>
-                            <img
-                              src={pack.icon_url!}
-                              alt=""
-                              draggable={false}
-                              class="modpack-card-img"
-                            />
+                            )}
+                          </Show>
+                          <Show when={verRange()}>
+                            <span class="inst-ledger-meta mp-row-ver">{verRange()}</span>
                           </Show>
                         </div>
-                        <div class="modpack-card-info">
-                          <div class="modpack-card-title">
-                            {pack.title}
-                          </div>
-                          <Show when={pack.author}>
-                            <div class="modpack-card-author">
-                              by <span>{pack.author}</span>
-                            </div>
-                          </Show>
-                        </div>
-                        <Show when={count() > 0}>
-                          <span class="badge badge--installed modpack-card-installed-badge">
-                            <IconCheck /> Installed{count() > 1 ? ` (${count()})` : ""}
-                          </span>
-                        </Show>
-                      </div>
 
-                      {/* Description */}
-                      <div class="modpack-card-desc">{pack.description}</div>
-
-                      {/* Loader & version tags */}
-                      <div class="modpack-card-tags">
-                        <For each={loaders}>
-                          {(l) => (
-                            <span class={`badge badge--loader badge--${l}`}>
-                              {l.charAt(0).toUpperCase() + l.slice(1)}
-                            </span>
-                          )}
-                        </For>
-                        <Show when={formatVersionRange(pack.versions)}>
-                          <span class="badge badge--version">{formatVersionRange(pack.versions)}</span>
+                        <Show when={pack.downloads > 0}>
+                          <span class="inst-ledger-meta">{formatDownloads(pack.downloads)}</span>
                         </Show>
-                        <Show when={pack.version_name}>
-                          <span class="badge badge--vnum">
-                            {pack.version_name}
-                          </span>
-                        </Show>
-                      </div>
 
-                      {/* Footer */}
-                      <div class="modpack-card-footer">
-                        <div class="modpack-card-meta">
-                          <span class="modpack-stat-item tip-below" data-tip="Downloads">
-                            <IconDownload /> {formatDownloads(pack.downloads)}
-                          </span>
-                          <Show
-                            when={modSource() === "curseforge"}
-                            fallback={
-                              <span class="modpack-stat-item tip-below" data-tip="Followers">
-                                <IconHeart /> {formatDownloads(pack.follows)}
-                              </span>
-                            }
-                          >
-                            <Show when={!!pack.date_modified}>
-                              <span class="modpack-stat-item tip-below" data-tip="Last Updated">
-                                <IconClock /> {formatDate(pack.date_modified)}
-                              </span>
-                            </Show>
-                          </Show>
-                        </div>
-                        <div class="modpack-card-actions">
+                        <div class="inst-ledger-acts">
                           <button
                             type="button"
-                            class={`btn btn--icon btn--sm modpack-fav-btn ${isFavorite((pack as any).platform || modSource(), pack.project_id) ? "active" : ""}`}
-                            data-tip={isFavorite((pack as any).platform || modSource(), pack.project_id) ? "Unfavorite" : "Favorite"}
+                            class={`card-fav-ghost tip-left ${fav() ? "active" : ""}`}
+                            data-tip={fav() ? "Unfavorite" : "Favorite"}
                             aria-label="Toggle favorite"
                             onClick={(e) => {
                               e.stopPropagation();
-                              const src = (pack as any).platform || (modSource() === "favorites" ? "modrinth" : modSource());
                               toggleFavoriteItem({
-                                id: `${src}:${pack.project_id}`,
-                                platform: src,
+                                id: `${rowSource()}:${pack.project_id}`,
+                                platform: rowSource(),
                                 project_id: pack.project_id,
                                 slug: pack.slug,
                                 title: pack.title,
@@ -749,50 +612,55 @@ const BrowseModpacks: Component = () => {
                                 author: pack.author,
                                 icon_url: pack.icon_url,
                                 category: "modpack",
-                                loaders: extractLoaders(pack),
+                                loaders: loaders(),
                                 versions: pack.versions || [],
                                 version_name: pack.version_name,
                                 date_added: new Date().toISOString(),
                               });
                             }}
                           >
-                            <IconHeart filled={isFavorite((pack as any).platform || modSource(), pack.project_id)} />
+                            <IconHeart filled={fav()} />
                           </button>
                           <button
                             type="button"
-                            class="btn btn--primary btn--sm modpack-card-install-btn"
-                            disabled={isModpackQueuedOrActive(pack.project_id)}
+                            class="btn btn--primary btn--sm"
+                            disabled={busy()}
                             onClick={(e) => {
                               e.stopPropagation();
                               handleInstallClick(pack);
                             }}
                           >
-                            {isModpackQueuedOrActive(pack.project_id) ? "Queued" : "Install"}
+                            <Show when={!busy()}>
+                              <IconPlus />
+                            </Show>
+                            <span>{busy() ? "Queued" : "Install"}</span>
                           </button>
                         </div>
                       </div>
-                    </div>
-                  </Show>
-                );
-              }}
-            </For>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
           </div>
-        </Show>
-      </div>
 
-      {/* Expanded Modpack Detail Modal */}
-      <ModpackDetailModal
-        pack={detailPack()}
-        source={modSource()}
-        installedCount={getInstallCount(detailPack()?.project_id || "")}
-        installedInstances={getInstalledInstances(detailPack()?.project_id || "")}
-        installing={Boolean(detailPack() && isModpackQueuedOrActive(detailPack()!.project_id))}
-        onClose={() => setDetailPack(null)}
-        onInstall={(p, vId) => {
-          setDetailPack(null);
-          handleInstallClick(p, vId);
-        }}
-      />
+          {/* Right Column: Live Tabbed Modpack Inspector */}
+          <ModpackInspector
+            pack={inspectedPack()}
+            source={modSource()}
+            installedInstances={
+              inspectedPack() ? getInstalledInstances(inspectedPack()!.project_id) : []
+            }
+            busy={Boolean(inspectedPack() && isModpackQueuedOrActive(inspectedPack()!.project_id))}
+            onInstall={(p, vId) => handleInstallClick(p, vId)}
+            onOpenInstance={(instId) => {
+              setActiveInstanceId(instId);
+              setInitialInstanceTab("content");
+              setActiveScreen("mods");
+            }}
+          />
+        </div>
+      </div>
     </div>
   );
 };

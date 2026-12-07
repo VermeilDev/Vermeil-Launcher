@@ -213,7 +213,8 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 .main.screen-home .bottom-scrim,
 .main.screen-skins .bottom-scrim,
 .main.screen-account .bottom-scrim,
-.main.screen-mods .bottom-scrim {
+.main.screen-mods .bottom-scrim,
+.main.screen-create-modpack .bottom-scrim {
   opacity: 0;
 }
 
@@ -568,17 +569,19 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   scroll-padding-bottom: 0;
 }
 
-/* The Skins, Account, and Instance (Studio Split Rail) screens fill the viewport edge-to-edge. */
+/* The Skins, Account, Instance, and Modpacks screens fill the viewport edge-to-edge. */
 .content.screen-skins,
 .content.screen-account,
-.content.screen-mods {
+.content.screen-mods,
+.content.screen-create-modpack {
   padding: 0;
   scroll-padding-bottom: 0;
   overflow: hidden;
   display: flex;
   flex-direction: column;
 }
-.content.dock-hidden.screen-mods {
+.content.dock-hidden.screen-mods,
+.content.dock-hidden.screen-create-modpack {
   padding-bottom: 0;
 }
 
