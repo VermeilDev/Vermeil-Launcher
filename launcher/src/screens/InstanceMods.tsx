@@ -13,7 +13,7 @@ import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoader
 import { openPinInstancesModal } from "../modals/PinInstancesModal";
 import { formatDownloads, formatSize, formatDate } from "../lib/format";
 import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, cloneInstance, getSettings, saveSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
-import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronLeft, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
+import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
 import TactileSwitch from "../components/TactileSwitch";
 import { enqueueInstallTask, isTaskQueuedOrActive, isTaskActive, isTaskQueued } from "../services/modpackQueue";
@@ -1565,10 +1565,27 @@ const InstanceMods: Component = () => {
     return instanceFavorites().slice(start, start + PAGE_SIZE);
   };
 
-  // Pagination lives inline inside the Content Ledger footer so the global
-  // Floating Dock stays strictly centered at 50% across every screen.
+  // Push pagination state into the native centered Pagination Dock when
+  // Browse, Installed, or Favorites has multiple pages. Both the Ledger and
+  // Inspector reserve bottom clearance so the dock stays strictly centered at 50%.
   createEffect(() => {
-    setDockPagination(null);
+    if (mainTab() !== "content") {
+      setDockPagination(null);
+      return;
+    }
+    if (contentTab() === "browse" && totalPages() > 1) {
+      if (instance()?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) {
+        setDockPagination(null);
+      } else {
+        setDockPagination({ current: currentPage(), total: totalPages(), onPageChange: goToPage });
+      }
+    } else if (contentTab() === "installed" && installedTotalPages() > 1) {
+      setDockPagination({ current: installedPage(), total: installedTotalPages(), onPageChange: goToInstalledPage });
+    } else if (contentTab() === "favorites" && favoritesTotalPages() > 1) {
+      setDockPagination({ current: favoritesPage(), total: favoritesTotalPages(), onPageChange: goToFavoritesPage });
+    } else {
+      setDockPagination(null);
+    }
   });
 
   /**
@@ -2193,64 +2210,6 @@ const InstanceMods: Component = () => {
     if (tab === "installed" && cur.installedMod) return `inst:${cur.installedMod.id}`;
     if (tab === "browse") return `browse:${cur.mod.project_id}`;
     if (tab === "favorites") return `fav:${cur.source}:${cur.mod.project_id}`;
-    return null;
-  });
-
-  const buildPageSlots = (current: number, total: number): (number | "...")[] => {
-    if (total <= 7) return Array.from({ length: total }, (_, i) => i + 1);
-    const pages: (number | "...")[] = [1];
-    const start = Math.max(2, current - 1);
-    const end = Math.min(total - 1, current + 1);
-    if (start > 2) pages.push("...");
-    for (let p = start; p <= end; p++) pages.push(p);
-    if (end < total - 1) pages.push("...");
-    pages.push(total);
-    return pages;
-  };
-
-  const activeLedgerPaging = createMemo(() => {
-    const tab = contentTab();
-    if (tab === "installed") {
-      const totalItems = totalInstalledCount();
-      const shown = pagedInstalledMods().length + (showCompanion() && installedPage() === 1 ? 1 : 0);
-      return {
-        current: installedPage(),
-        total: installedTotalPages(),
-        totalItems,
-        start: totalItems === 0 ? 0 : (installedPage() - 1) * PAGE_SIZE + 1,
-        end: totalItems === 0 ? 0 : Math.min(totalItems, (installedPage() - 1) * PAGE_SIZE + shown),
-        onChange: goToInstalledPage,
-      };
-    }
-    if (tab === "browse") {
-      if (instance()?.loader?.type === "vanilla" && (browseFilter() === "mod" || browseFilter() === "shader")) {
-        return null;
-      }
-      const totalItems = totalHits();
-      const shown = displayBrowseResults().length;
-      if (searching() || shown === 0) return null;
-      return {
-        current: currentPage(),
-        total: totalPages(),
-        totalItems,
-        start: (currentPage() - 1) * PAGE_SIZE + 1,
-        end: (currentPage() - 1) * PAGE_SIZE + shown,
-        onChange: goToPage,
-      };
-    }
-    if (tab === "favorites") {
-      const totalItems = instanceFavorites().length;
-      const shown = pagedFavorites().length;
-      if (totalItems === 0) return null;
-      return {
-        current: favoritesPage(),
-        total: favoritesTotalPages(),
-        totalItems,
-        start: (favoritesPage() - 1) * PAGE_SIZE + 1,
-        end: (favoritesPage() - 1) * PAGE_SIZE + shown,
-        onChange: goToFavoritesPage,
-      };
-    }
     return null;
   });
 
@@ -3824,55 +3783,6 @@ const InstanceMods: Component = () => {
             </Show>
           </div>
         </Show>
-
-          {/* Inline Ledger Pagination Footer — keeps global Floating Dock centered at 50% */}
-          <Show when={activeLedgerPaging()}>
-            {(pg) => (
-              <div class="inst-ledger-footer">
-                <span class="inst-ledger-footer-summary">
-                  Showing {pg().start.toLocaleString()}–{pg().end.toLocaleString()} of {pg().totalItems.toLocaleString()}
-                </span>
-                <Show when={pg().total > 1}>
-                  <div class="inst-ledger-pages">
-                    <button
-                      type="button"
-                      class="inst-pg-btn"
-                      disabled={pg().current <= 1}
-                      onClick={() => pg().onChange(pg().current - 1)}
-                      aria-label="Previous page"
-                    >
-                      <IconChevronLeft />
-                    </button>
-                    <For each={buildPageSlots(pg().current, pg().total)}>
-                      {(slot) => (
-                        <Show
-                          when={typeof slot === "number"}
-                          fallback={<span class="inst-pg-ellipsis">&hellip;</span>}
-                        >
-                          <button
-                            type="button"
-                            class={`inst-pg-btn ${pg().current === slot ? "active" : ""}`}
-                            onClick={() => pg().onChange(slot as number)}
-                          >
-                            {slot}
-                          </button>
-                        </Show>
-                      )}
-                    </For>
-                    <button
-                      type="button"
-                      class="inst-pg-btn"
-                      disabled={pg().current >= pg().total}
-                      onClick={() => pg().onChange(pg().current + 1)}
-                      aria-label="Next page"
-                    >
-                      <IconChevronRight />
-                    </button>
-                  </div>
-                </Show>
-              </div>
-            )}
-          </Show>
           </div>{/* /.inst-ledger-col */}
 
           {/* ═══ LIVE RIGHT-SIDE INSPECTOR PANEL (TABBED: OVERVIEW | VERSIONS) ═══ */}
