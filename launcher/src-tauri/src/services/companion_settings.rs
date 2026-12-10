@@ -42,15 +42,73 @@ fn settings_path() -> PathBuf {
 /// are always present.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct VermeilSettings {
+    /// Active launcher theme colors synced for the in-game Vermeil UI.
+    #[serde(default)]
+    pub theme: CompanionTheme,
     /// Custom cape feature settings.
     #[serde(default)]
     pub cape: CapeSettings,
-    /// FOV-effects scale in `[0.0, 1.0]`, `1.0` = vanilla. Always present in the
-    /// file, but only the **pre-1.16** mod (1.8.9) reads it and only pre-1.16
-    /// syncs it back to the launcher — 1.16+ has the setting natively and ignores
-    /// this one (its native value round-trips through `options.txt` instead).
+    /// FOV-effects scale in `[0.0, 1.0]`, `1.0` = vanilla. Written by the launcher
+    /// and displayed on every companion version (bound natively on 1.16+ and
+    /// via ASM on 1.8.9).
     #[serde(rename = "fovEffectsScale", default = "default_scale")]
     pub fov_effects_scale: f64,
+    /// Preserves mod-owned sections (`titleScreen`, `qol`, `hud`, etc.) across
+    /// launcher read-modify-write passes so in-game drawer edits are never clobbered.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+/// Active Obsidian Studio accent synced from the launcher's selected theme.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct CompanionTheme {
+    pub id: String,
+    pub accent: String,
+    #[serde(rename = "accentShelf")]
+    pub accent_shelf: String,
+}
+
+impl CompanionTheme {
+    pub fn from_theme_id(id: &str) -> Self {
+        match id {
+            "emerald" => Self {
+                id: "emerald".to_string(),
+                accent: "#35b080".to_string(),
+                accent_shelf: "#1b6c4c".to_string(),
+            },
+            "inferno" => Self {
+                id: "inferno".to_string(),
+                accent: "#dc7848".to_string(),
+                accent_shelf: "#8e401c".to_string(),
+            },
+            "stealth" => Self {
+                id: "stealth".to_string(),
+                accent: "#ccd3de".to_string(),
+                accent_shelf: "#6d7584".to_string(),
+            },
+            "deep-ocean" => Self {
+                id: "deep-ocean".to_string(),
+                accent: "#5595f2".to_string(),
+                accent_shelf: "#2556a2".to_string(),
+            },
+            "void" => Self {
+                id: "void".to_string(),
+                accent: "#ba74e3".to_string(),
+                accent_shelf: "#6e3392".to_string(),
+            },
+            _ => Self {
+                id: "neon-aurora".to_string(),
+                accent: "#8270f5".to_string(),
+                accent_shelf: "#4b3ac0".to_string(),
+            },
+        }
+    }
+}
+
+impl Default for CompanionTheme {
+    fn default() -> Self {
+        Self::from_theme_id("neon-aurora")
+    }
 }
 
 /// Cape on/off and animation speed. The texture itself lives at
@@ -75,8 +133,10 @@ fn default_scale() -> f64 {
 impl Default for VermeilSettings {
     fn default() -> Self {
         Self {
+            theme: CompanionTheme::default(),
             cape: CapeSettings::default(),
             fov_effects_scale: 1.0,
+            extra: serde_json::Map::new(),
         }
     }
 }
@@ -97,8 +157,11 @@ impl Default for CapeSettings {
 pub fn ensure_scaffold() {
     let dir = paths::data_dir().join("companion");
     if let Err(e) = std::fs::create_dir_all(dir.join("cape")) {
-        tracing::warn!("Could not create companion scaffold: {}", e);
+        tracing::warn!("Could not create companion cape scaffold: {}", e);
         return;
+    }
+    if let Err(e) = std::fs::create_dir_all(dir.join("scenes")) {
+        tracing::warn!("Could not create companion scenes scaffold: {}", e);
     }
     if read_back().is_none() {
         write(&VermeilSettings::default());
@@ -106,26 +169,31 @@ pub fn ensure_scaffold() {
 }
 
 /// Write `vermeil-settings.json` from the launcher's stored settings, before
-/// launch. The launcher is authoritative at launch time (same model as
-/// `options.txt`). The FOV-effects value is always written; only the pre-1.16
-/// mod reads it. Best-effort — never blocks a launch.
+/// launch. Preserves mod-owned sections (`titleScreen`, `qol`, `hud`) already on
+/// disk while updating launcher-authoritative `theme`, `cape`, and `fovEffectsScale`.
 pub fn write_for_launch(settings: &LauncherSettings) {
-    let vs = VermeilSettings {
-        cape: CapeSettings {
-            enabled: settings.ingame_cape.enabled,
-            frame_time_ms: settings.ingame_cape.frame_time_ms,
-        },
-        fov_effects_scale: settings.video_settings.fov_effects.unwrap_or(1.0),
+    let mut vs = read_back().unwrap_or_default();
+    vs.theme = CompanionTheme::from_theme_id(&settings.theme);
+    vs.cape = CapeSettings {
+        enabled: settings.ingame_cape.enabled,
+        frame_time_ms: settings.ingame_cape.frame_time_ms,
     };
+    vs.fov_effects_scale = settings.video_settings.fov_effects.unwrap_or(1.0);
     write(&vs);
 }
 
-/// Rewrite just the cape section, preserving everything else in the file (e.g. a
-/// pre-1.16 `fovEffectsScale`). Used when the launcher toggles/swaps the cape
-/// outside a launch, so a running instance live-reloads (the mod polls the file).
+/// Rewrite just the cape section, preserving everything else in the file.
 pub fn update_cape(enabled: bool, frame_time_ms: Option<u32>) {
     let mut vs = read_back().unwrap_or_default();
     vs.cape = CapeSettings { enabled, frame_time_ms };
+    write(&vs);
+}
+
+/// Rewrite just the theme section, preserving everything else in the file so a
+/// running Minecraft instance immediately adopts the newly selected launcher theme.
+pub fn update_theme(theme_id: &str) {
+    let mut vs = read_back().unwrap_or_default();
+    vs.theme = CompanionTheme::from_theme_id(theme_id);
     write(&vs);
 }
 
@@ -154,5 +222,41 @@ fn write(vs: &VermeilSettings) {
             }
         }
         Err(e) => tracing::warn!("Could not serialize vermeil-settings.json: {}", e),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn theme_mapping_covers_all_six_themes() {
+        assert_eq!(CompanionTheme::from_theme_id("neon-aurora").accent, "#8270f5");
+        assert_eq!(CompanionTheme::from_theme_id("emerald").accent, "#35b080");
+        assert_eq!(CompanionTheme::from_theme_id("inferno").accent, "#dc7848");
+        assert_eq!(CompanionTheme::from_theme_id("stealth").accent, "#ccd3de");
+        assert_eq!(CompanionTheme::from_theme_id("deep-ocean").accent, "#5595f2");
+        assert_eq!(CompanionTheme::from_theme_id("void").accent, "#ba74e3");
+        assert_eq!(CompanionTheme::from_theme_id("unknown").id, "neon-aurora");
+    }
+
+    #[test]
+    fn extra_companion_sections_survive_roundtrip() {
+        let raw = r##"{
+            "theme": { "id": "emerald", "accent": "#35b080", "accentShelf": "#1b6c4c" },
+            "cape": { "enabled": true },
+            "fovEffectsScale": 0.75,
+            "titleScreen": { "enabled": true, "scene": "custom", "embers": true },
+            "qol": { "zoomEnabled": true, "lowFire": true },
+            "hud": { "enabled": true, "showFps": true }
+        }"##;
+        let mut parsed: VermeilSettings = serde_json::from_str(raw).expect("parse");
+        parsed.theme = CompanionTheme::from_theme_id("void");
+        let serialized = serde_json::to_string(&parsed).expect("serialize");
+        let back: serde_json::Value = serde_json::from_str(&serialized).expect("reparse");
+        assert_eq!(back["theme"]["id"], "void");
+        assert_eq!(back["titleScreen"]["scene"], "custom");
+        assert_eq!(back["qol"]["lowFire"], true);
+        assert_eq!(back["hud"]["showFps"], true);
     }
 }

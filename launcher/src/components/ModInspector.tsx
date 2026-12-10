@@ -487,7 +487,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
           >
             <div class="mod-insp-scroll">
               <p class="mod-insp-desc">
-                Enables custom in-game capes, dynamic camera integrations, and launcher sync without third-party dependencies. Auto-installed and managed by Vermeil.
+                Adds Vermeil's custom 3D menus, Obsidian Settings workbench, QoL tools (zoom, fullbright, minimal HUD), custom capes, and live launcher theme sync without third-party dependencies. Auto-installed and managed by Vermeil.
               </p>
 
               <div class="mod-insp-specs">

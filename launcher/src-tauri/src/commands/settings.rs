@@ -15,6 +15,7 @@ pub async fn get_settings() -> Result<LauncherSettings, String> {
 pub async fn save_settings(app: tauri::AppHandle, settings: LauncherSettings) -> Result<(), String> {
     crate::services::download::set_speed_limit_mb(settings.download_speed_limit_mb);
     crate::services::discord::set_enabled(settings.discord_rpc);
+    crate::services::companion_settings::update_theme(&settings.theme);
     settings_service::save(&settings)
         .await
         .map_err(|e| e.to_string())?;
@@ -236,6 +237,7 @@ pub async fn save_download_history(json: String) -> Result<(), String> {
 /// Update window, taskbar, system tray, and OS shortcuts to match the selected theme.
 #[tauri::command]
 pub async fn set_theme_icon(app: tauri::AppHandle, theme: String) -> Result<(), String> {
+    crate::services::companion_settings::update_theme(&theme);
     crate::services::window_icon::apply_theme_icon(&app, &theme)
 }
 
