@@ -139,13 +139,13 @@ pub async fn get_ingame_cape() -> Option<IngameCapeSettings> {
 /// MC versions the **Fabric/Quilt** companion jars target — the union of every
 /// Fabric target's supported Minecraft versions.
 const FABRIC_SUPPORTED: &[&str] = &[
-    "26.1", "26.1.1", "26.1.2", "26.2", "26.3",
+    "26.4", "26.3",
     "1.21.11",
 ];
 
 /// MC versions the **NeoForge** companion jars target.
 const NEOFORGE_SUPPORTED: &[&str] = &[
-    "26.1", "26.1.1", "26.1.2", "26.2", "26.3",
+    "26.4", "26.3",
     "1.21.11",
 ];
 
