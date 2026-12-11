@@ -212,37 +212,52 @@ struct SkinLibraryFile {
 /// has its texture inlined as a base64 data URL — frontend never has to
 /// touch `textures.minecraft.net`.
 ///
-/// On Mojang errors the response body is included in the error string so
-/// future API changes (variant casing, new fields, etc.) are easier to
-/// diagnose.
+/// Uses a 60-second in-memory cache so navigating between tabs never hammers
+/// Mojang's rate-limited profile endpoint, and falls back to the last cached
+/// profile on HTTP 429 / transient network errors so the 3D player model never
+/// turns invisible. Pass `force = true` (manual Refresh button) to bypass TTL.
 pub async fn fetch_profile(account: &MinecraftProfile) -> Result<PlayerProfile, String> {
+    fetch_profile_with_force(account, false).await
+}
+
+pub async fn fetch_profile_with_force(
+    account: &MinecraftProfile,
+    force: bool,
+) -> Result<PlayerProfile, String> {
     require_microsoft(account)?;
 
-    // Short-TTL cache that dedupes the mutation-then-refetch pattern: a
-    // mutation re-fetches the profile to return it, then the frontend refetches
-    // again moments later. Without this we'd hit Mojang twice within a second
-    // and risk a 429.
-    //
-    // Crucially, every mutation calls `invalidate_profile_cache` first, so the
-    // post-mutation fetch is always a fresh network read. The cache therefore
-    // only ever serves a copy that's known to still be current — it never
-    // returns a profile that predates a change the user just made.
+    const PROFILE_CACHE_TTL_SECS: u64 = 60;
     let cache = profile_cache();
     let now = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_secs();
 
-    {
+    let stale_cached = {
         let guard = cache.lock().await;
         if let Some((ts, cached)) = guard.get(&account.id) {
-            if now.saturating_sub(*ts) < 3 {
+            if !force && now.saturating_sub(*ts) < PROFILE_CACHE_TTL_SECS {
                 return Ok(cached.clone());
             }
+            Some(cached.clone())
+        } else {
+            None
         }
-    }
+    };
 
-    let result = fetch_profile_uncached(account).await?;
+    let result = match fetch_profile_uncached(account).await {
+        Ok(p) => p,
+        Err(e) => {
+            if let Some(cached) = stale_cached {
+                tracing::debug!(
+                    "Profile fetch failed ({}); serving cached profile to avoid blank avatar/model",
+                    e
+                );
+                return Ok(cached);
+            }
+            return Err(e);
+        }
+    };
 
     // Auto-capture: if the active skin isn't already in the local library,
     // download and persist it. This builds a skin history over time even for
@@ -532,24 +547,42 @@ pub async fn upload_and_equip_skin(
         .map_err(|e| format!("Skin upload failed: {}", e))?;
 
     if !resp.status().is_success() {
+        if resp.status().as_u16() == 429 {
+            return Err(
+                "Mojang rate limit reached (HTTP 429) — please wait a few seconds before switching skins again."
+                    .to_string(),
+            );
+        }
         return Err(format!(
             "Mojang rejected skin upload (HTTP {}). Make sure the PNG is 64x64 or 64x32.",
             resp.status()
         ));
     }
-    // Don't trust the response body shape — Mojang has shipped multiple
-    // versions over the years. Fetch fresh after a successful PUT so we
-    // always know the canonical profile.
-    drop(resp);
+    let body = resp.text().await.unwrap_or_default();
 
     // Suppress auto-capture for the next few seconds. The skin was already
-    // saved to the local library by the caller; the profile refetch below
+    // saved to the local library by the caller; the profile refresh below
     // would trigger auto_capture with Mojang's re-encoded PNG which has
     // different bytes (and thus a different hash), creating a visual duplicate.
     let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     LAST_UPLOAD_EPOCH.store(now, Ordering::Relaxed);
 
     invalidate_profile_cache(&account.id).await;
+
+    // Mojang's POST /minecraft/profile/skins returns the authoritative updated
+    // MojangProfile directly in its response body. Prefer parsing it directly
+    // so we don't hit Mojang's eventually-consistent GET /minecraft/profile
+    // edge cache (which can briefly return the previous skin for a few seconds).
+    if let Ok(mojang) = serde_json::from_str::<MojangProfile>(&body) {
+        if !mojang.skins.is_empty() {
+            if let Ok(profile) = inline_textures(mojang).await {
+                let mut cache = profile_cache().lock().await;
+                cache.insert(account.id.clone(), (now, profile.clone()));
+                return Ok(profile);
+            }
+        }
+    }
+
     fetch_profile(account).await
 }
 

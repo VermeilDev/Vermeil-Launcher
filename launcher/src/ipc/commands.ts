@@ -889,7 +889,8 @@ export function toBase64String(data: Uint8Array | number[] | string): string {
   return btoa(binary);
 }
 
-export const getSkinProfile = () => invoke<PlayerProfile>("get_skin_profile");
+export const getSkinProfile = (force = false) =>
+  invoke<PlayerProfile>("get_skin_profile", force ? { force: true } : {});
 export const uploadSkin = (
   pngData: Uint8Array | number[] | string,
   variant: SkinVariant,

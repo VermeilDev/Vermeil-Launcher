@@ -849,8 +849,7 @@ export async function refreshActiveSkin() {
     const active = profile.skins.find((s) => s.state === "ACTIVE") ?? profile.skins[0];
     setActiveSkinUrl(active?.texture ?? null);
   } catch (e) {
-    console.error("Active skin fetch failed:", e);
-    setActiveSkinUrl(null);
+    console.error("Active skin fetch failed (preserving last known skin):", e);
   }
 }
 

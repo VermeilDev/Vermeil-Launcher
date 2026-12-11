@@ -61,7 +61,7 @@ fn active_microsoft_account() -> Result<MinecraftProfile, String> {
 }
 
 #[tauri::command]
-pub async fn get_skin_profile() -> Result<PlayerProfile, String> {
+pub async fn get_skin_profile(force: Option<bool>) -> Result<PlayerProfile, String> {
     let account = active_any_account()?;
     if account.is_offline {
         return Ok(PlayerProfile {
@@ -72,7 +72,7 @@ pub async fn get_skin_profile() -> Result<PlayerProfile, String> {
         });
     }
     let account = active_microsoft_account()?;
-    skins::fetch_profile(&account).await
+    skins::fetch_profile_with_force(&account, force.unwrap_or(false)).await
 }
 
 fn decode_base64(s: &str) -> Result<Vec<u8>, String> {

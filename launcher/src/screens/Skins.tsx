@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 import { Component, createSignal, createResource, createEffect, onCleanup, onMount, Show, For } from "solid-js";
-import { account, refetchAccount, showToast, refreshActiveSkin, setActiveSkinUrl, activeCape, setActiveCape, refreshActiveCape, getDummySkinDataUrl, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, setDockHidden, setActiveScreen } from "../App";
+import { account, refetchAccount, showToast, activeSkinUrl, setActiveSkinUrl, activeCape, setActiveCape, refreshActiveCape, getDummySkinDataUrl, activeOfflineSkin, setActiveOfflineSkin, offlineDummyVariant, setOfflineDummyVariant, setDockHidden, setActiveScreen } from "../App";
 import {
   getSkinProfile,
   uploadSkin,
@@ -138,11 +138,126 @@ const [ingameEnabled, setIngameEnabled] = createSignal(
 );
 let ingameStateLoaded = false;
 
+// Module-scope debounced + cooldown-protected Mojang skin upload queue.
+// Persists across Skins screen unmounts so clicking a skin and switching tabs
+// immediately still coalesces rapid clicks into one clean Mojang upload without
+// ever hitting HTTP 429 or losing the user's chosen skin.
+const SKIN_DEBOUNCE_MS = 1400;
+const SKIN_COOLDOWN_MS = 4000;
+const [skinSyncState, setSkinSyncState] = createSignal<"idle" | "pending" | "syncing" | "cooldown">("idle");
+const [pendingSkinHash, setPendingSkinHash] = createSignal<string | null>(null);
+const [pendingSkinName, setPendingSkinName] = createSignal<string | null>(null);
+let pendingSkinJob: {
+  accountId: string;
+  skin: LocalSkin;
+  prevUrl: string | null;
+  prevVariant: SkinVariant | null;
+} | null = null;
+let skinUploadTimer: number | undefined;
+let lastSkinUploadAt = 0;
+let skinUploadInFlight = false;
+let lastMojangSyncedHash: string | null = null;
+let onActiveSkinSynced: ((updated: PlayerProfile) => void) | null = null;
+
+function scheduleSkinUploadFlush(delayMs: number) {
+  if (skinUploadTimer !== undefined) {
+    window.clearTimeout(skinUploadTimer);
+    skinUploadTimer = undefined;
+  }
+  skinUploadTimer = window.setTimeout(() => {
+    skinUploadTimer = undefined;
+    void flushPendingSkinUpload();
+  }, Math.max(0, delayMs));
+}
+
+async function flushPendingSkinUpload() {
+  if (skinUploadInFlight || !pendingSkinJob) return;
+  const now = Date.now();
+  const wait = SKIN_COOLDOWN_MS - (now - lastSkinUploadAt);
+  if (wait > 0) {
+    setSkinSyncState("cooldown");
+    scheduleSkinUploadFlush(wait);
+    return;
+  }
+
+  const job = pendingSkinJob;
+  pendingSkinJob = null;
+
+  // Account switched or signed out before flush — drop cleanly.
+  if (account()?.id !== job.accountId) {
+    setPendingSkinHash(null);
+    setPendingSkinName(null);
+    setSkinSyncState("idle");
+    return;
+  }
+
+  // User clicked around and landed back on the skin Mojang already has — 0 API calls!
+  if (lastMojangSyncedHash === job.skin.hash) {
+    setPendingSkinHash(null);
+    setPendingSkinName(null);
+    setSkinSyncState("idle");
+    return;
+  }
+
+  skinUploadInFlight = true;
+  setSkinSyncState("syncing");
+  try {
+    const updated = await equipLocalSkin(job.skin.hash);
+    lastSkinUploadAt = Date.now();
+    lastMojangSyncedHash = job.skin.hash;
+
+    // Only apply returned profile if the user hasn't already queued another skin mid-upload.
+    if (!pendingSkinJob) {
+      const active = updated.skins.find((s) => s.state === "ACTIVE") ?? updated.skins[0];
+      if (active?.texture) {
+        setActiveSkinUrl(active.texture);
+      }
+      onActiveSkinSynced?.(updated);
+      setPendingSkinHash(null);
+      setPendingSkinName(null);
+      setSkinSyncState("idle");
+      showToast({ title: `${job.skin.name} equipped`, type: "success", autoCloseMs: 2200 });
+    }
+  } catch (e) {
+    const msg = String(e);
+    if (msg.includes("429") || msg.toLowerCase().includes("rate limit")) {
+      // Back off cleanly on Mojang 429 and keep the user's queued choice to retry once cooldown passes.
+      lastSkinUploadAt = Date.now() + 6000;
+      if (!pendingSkinJob) {
+        pendingSkinJob = job;
+      }
+      setSkinSyncState("cooldown");
+      scheduleSkinUploadFlush(SKIN_COOLDOWN_MS + 6000);
+      showToast({
+        title: "Mojang rate limit",
+        message: "Waiting a few seconds before syncing your selected skin…",
+        type: "info",
+        autoCloseMs: 3200,
+      });
+    } else {
+      if (!pendingSkinJob) {
+        setActiveSkinUrl(job.prevUrl);
+        setPendingSkinHash(null);
+        setPendingSkinName(null);
+        setSkinSyncState("idle");
+      }
+      showToast({ title: "Equip failed", message: msg, type: "error" });
+    }
+  } finally {
+    skinUploadInFlight = false;
+    if (pendingSkinJob && skinUploadTimer === undefined) {
+      const remaining = Math.max(SKIN_DEBOUNCE_MS, SKIN_COOLDOWN_MS - (Date.now() - lastSkinUploadAt));
+      setSkinSyncState(remaining > SKIN_DEBOUNCE_MS ? "cooldown" : "pending");
+      scheduleSkinUploadFlush(remaining);
+    }
+  }
+}
+
 const Skins: Component = () => {
   const isOfflineAccount = () => !account();
   const [loggingIn, setLoggingIn] = createSignal(false);
 
-  const [profile, { refetch: refetchProfile }] = createResource(
+  const [profile, { refetch: refetchProfile, mutate: mutateProfile }] = createResource(
     () => account(),
     async (): Promise<PlayerProfile | null> => {
       try {
@@ -213,6 +328,8 @@ const Skins: Component = () => {
   const [lockerTab, setLockerTab] = createSignal<"skins" | "capes">("skins");
 
   const activeSkinName = () => {
+    const pendingName = pendingSkinName();
+    if (pendingName) return pendingName;
     const skins = localSkins() ?? [];
     if (isOfflineAccount()) {
       return activeOfflineSkin()?.name || "Local Skin";
@@ -246,17 +363,67 @@ const Skins: Component = () => {
     }
   };
 
-  // Canvas crossfade flag — toggles a brief opacity drop while a new texture
-  // loads so the swap reads as a soft transition, not a hard cut.
-  const [canvasFading, setCanvasFading] = createSignal(false);
-
   let fileInputRef: HTMLInputElement | undefined;
   let viewerCanvas: HTMLCanvasElement | undefined;
   let particleCanvas: HTMLCanvasElement | undefined;
   let viewer: SkinViewer | undefined;
   let stageEl: HTMLDivElement | undefined;
+  let shadowMesh: Mesh | undefined;
   let shadowMaterial: MeshBasicMaterial | undefined;
   let shadowTexture: CanvasTexture | undefined;
+
+  // 360° Studio Spin-Swap state: fires only when switching from an already-loaded
+  // skin to a different texture, swapping the skin cleanly at the ~180° midpoint.
+  const SPIN_DURATION = 0.58;
+  const CAPE_FLUTTER_DURATION = 0.48;
+  let lastLoadedSkinTex: string | null = null;
+  let lastLoadedSkinModel: "slim" | "default" | null = null;
+  let lastLoadedCapeKey: string | null = null;
+  const spinAnim: {
+    active: boolean;
+    elapsed: number;
+    swapped: boolean;
+    pendingTexture: string | null;
+    pendingModel: "slim" | "default";
+  } = {
+    active: false,
+    elapsed: 0,
+    swapped: true,
+    pendingTexture: null,
+    pendingModel: "default",
+  };
+  let capeFlutterElapsed = CAPE_FLUTTER_DURATION;
+
+  const applySkin = (texture: string, model: "slim" | "default", allowSpin: boolean) => {
+    if (!viewer) return;
+    // If a spin is already queued for this exact texture, keep the pending model synced
+    // so the accompanying variant effect doesn't cut the spin short.
+    if (spinAnim.active && !spinAnim.swapped && spinAnim.pendingTexture === texture) {
+      spinAnim.pendingModel = model;
+      lastLoadedSkinModel = model;
+      return;
+    }
+    if (lastLoadedSkinTex === texture && lastLoadedSkinModel === model) return;
+
+    const isSkinChange = lastLoadedSkinTex !== null && lastLoadedSkinTex !== texture;
+    lastLoadedSkinTex = texture;
+    lastLoadedSkinModel = model;
+
+    if (allowSpin && isSkinChange) {
+      spinAnim.active = true;
+      spinAnim.elapsed = 0;
+      spinAnim.swapped = false;
+      spinAnim.pendingTexture = texture;
+      spinAnim.pendingModel = model;
+      return;
+    }
+
+    try {
+      viewer.loadSkin(texture, { model });
+    } catch (e) {
+      console.error("Skin load failed:", e);
+    }
+  };
 
   // Manual zoom for the player model. skinview3d's `zoom` is a camera-distance
   // factor (higher = closer / bigger model). We keep wheel-zoom off the
@@ -429,6 +596,76 @@ const Skins: Component = () => {
 
       player.skin.head.rotation.y = curYaw;
       player.skin.head.rotation.x = curPitch;
+
+      // 360° Studio Spin-Swap with micro-hop, dynamic floor shadow, and centrifugal limb/cape physics
+      if (spinAnim.active && viewer) {
+        spinAnim.elapsed += dt;
+        const p = Math.min(1, spinAnim.elapsed / SPIN_DURATION);
+        // Smooth acceleration into peak velocity at ~180° (p ≈ 0.27), silky studio ease-out settle
+        const ease =
+          p < 0.15
+            ? (p / 0.15) * (p / 0.15) * 0.22
+            : 0.22 + 0.78 * (1 - Math.pow(1 - (p - 0.15) / 0.85, 2.8));
+        const spinVel = Math.sin(Math.pow(p, 0.72) * Math.PI);
+        const hop = Math.sin(p * Math.PI) * Math.sin(p * Math.PI) * 1.55;
+
+        // Swap texture seamlessly while the character faces away at peak spin velocity
+        if (!spinAnim.swapped && ease >= 0.48 && spinAnim.pendingTexture) {
+          spinAnim.swapped = true;
+          try {
+            viewer.loadSkin(spinAnim.pendingTexture, { model: spinAnim.pendingModel });
+          } catch (e) {
+            console.error("Skin swap load failed:", e);
+          }
+        }
+
+        if (p >= 1) {
+          spinAnim.active = false;
+          spinAnim.pendingTexture = null;
+          viewer.playerWrapper.rotation.y = 0;
+          viewer.playerWrapper.position.y = 0;
+          player.skin.leftLeg.rotation.x = 0;
+          player.skin.rightLeg.rotation.x = 0;
+          if (shadowMesh) shadowMesh.scale.set(1, 1, 1);
+          if (shadowMaterial) shadowMaterial.opacity = 1;
+        } else {
+          viewer.playerWrapper.rotation.y = ease * Math.PI * 2;
+          viewer.playerWrapper.position.y = hop;
+          player.skin.leftArm.rotation.z -= spinVel * 0.26;
+          player.skin.rightArm.rotation.z += spinVel * 0.26;
+          player.skin.leftLeg.rotation.x = spinVel * 0.14;
+          player.skin.rightLeg.rotation.x = -spinVel * 0.14;
+          if (player.cape.visible) {
+            player.cape.rotation.x += spinVel * 0.46;
+          }
+          if (player.elytra.visible) {
+            player.elytra.leftWing.rotation.z += spinVel * 0.22;
+            player.elytra.updateRightWing();
+          }
+          const hopFrac = hop / 1.55;
+          if (shadowMesh) {
+            const s = 1 - hopFrac * 0.20;
+            shadowMesh.scale.set(s, s, 1);
+          }
+          if (shadowMaterial) {
+            shadowMaterial.opacity = 1 - hopFrac * 0.34;
+          }
+        }
+      }
+
+      // Subtle cape/elytra flutter impulse when equipping a new cape
+      if (capeFlutterElapsed < CAPE_FLUTTER_DURATION) {
+        capeFlutterElapsed += dt;
+        const cp = Math.min(1, capeFlutterElapsed / CAPE_FLUTTER_DURATION);
+        const billow = Math.sin(cp * Math.PI) * Math.exp(-cp * 2.1);
+        if (player.cape.visible) {
+          player.cape.rotation.x += billow * 0.44;
+        }
+        if (player.elytra.visible) {
+          player.elytra.leftWing.rotation.z += billow * 0.18;
+          player.elytra.updateRightWing();
+        }
+      }
     });
     viewer.animation = anim;
     viewer.controls.enableZoom = false;
@@ -458,7 +695,7 @@ const Skins: Component = () => {
       depthWrite: false,
       side: DoubleSide,
     });
-    const shadowMesh = new Mesh(new CircleGeometry(8.4, 48), shadowMaterial);
+    shadowMesh = new Mesh(new CircleGeometry(8.4, 48), shadowMaterial);
     shadowMesh.rotation.x = -Math.PI / 2;
     shadowMesh.position.y = -16.03;
     viewer.scene.add(shadowMesh);
@@ -490,6 +727,7 @@ const Skins: Component = () => {
     stopCapeAnimation();
     shadowMaterial?.dispose();
     shadowTexture?.dispose();
+    shadowMesh = undefined;
     shadowMaterial = undefined;
     shadowTexture = undefined;
     viewer?.dispose();
@@ -497,8 +735,9 @@ const Skins: Component = () => {
   });
 
   // Push the active skin into the 3D viewer whenever the profile or offline skin changes.
-  // Wraps the load in a brief opacity fade for the cinematic swap. The cape is
-  // loaded by a separate effect so toggling cape/elytra never reloads the skin.
+  // Plays the 360° Studio Spin-Swap when switching skins (never on initial mount).
+  // Falls back immediately to `activeSkinUrl()` while `profile()` is loading or
+  // rate-limited so the 3D character is NEVER invisible on screen entry.
   createEffect(() => {
     if (!viewer) return;
     const isOffline = isOfflineAccount();
@@ -506,47 +745,41 @@ const Skins: Component = () => {
       const offSkin = activeOfflineSkin();
       if (offSkin) {
         setVariant(offSkin.variant);
-        setCanvasFading(true);
-        try {
-          viewer.loadSkin(offSkin.texture, {
-            model: offSkin.variant === "SLIM" ? "slim" : "default",
-          });
-        } catch (e) {
-          console.error("Offline skin load failed:", e);
-        }
-        window.setTimeout(() => setCanvasFading(false), 250);
+        applySkin(offSkin.texture, offSkin.variant === "SLIM" ? "slim" : "default", true);
       } else {
         const v = variant() ?? offlineDummyVariant();
         setVariant(v);
-        setCanvasFading(true);
-        try {
-          viewer.loadSkin(getDummySkinDataUrl(v), {
-            model: v === "SLIM" ? "slim" : "default",
-          });
-        } catch (e) {
-          console.error("Dummy skin load failed:", e);
-        }
-        window.setTimeout(() => setCanvasFading(false), 250);
+        applySkin(getDummySkinDataUrl(v), v === "SLIM" ? "slim" : "default", true);
       }
       return;
     }
 
-    const p = profile();
-    if (!p) return;
+    // If the user has an in-flight/debounced local skin preview, render it immediately
+    // on remount rather than briefly reverting to the previous Mojang profile texture.
+    if (pendingSkinJob) {
+      const { skin } = pendingSkinJob;
+      setVariant(skin.variant);
+      applySkin(skin.texture, skin.variant === "SLIM" ? "slim" : "default", false);
+      return;
+    }
 
-    const active = p.skins.find((s) => s.state === "ACTIVE") ?? p.skins[0];
+    const p = profile();
+    const active = p?.skins.find((s) => s.state === "ACTIVE") ?? p?.skins[0];
     if (active) {
       setVariant(active.variant);
-      setCanvasFading(true);
-      try {
-        viewer.loadSkin(active.texture, {
-          model: active.variant === "SLIM" ? "slim" : "default",
-        });
-      } catch (e) {
-        console.error("Skin load failed:", e);
-      }
-      // 250 ms: long enough to read as a fade, short enough not to feel slow.
-      window.setTimeout(() => setCanvasFading(false), 250);
+      applySkin(active.texture, active.variant === "SLIM" ? "slim" : "default", true);
+      // Record which library hash matches Mojang's active skin so re-clicking it is a 0-call no-op.
+      const libMatch = (localSkins() ?? []).find((s) => s.texture === active.texture);
+      if (libMatch) lastMojangSyncedHash = libMatch.hash;
+      return;
+    }
+
+    // Fallback: profile still loading or failed (e.g. transient Mojang 429) — show
+    // the already-known global `activeSkinUrl()` immediately so the model never vanishes!
+    const fallbackUrl = activeSkinUrl();
+    if (fallbackUrl) {
+      const v = variant() ?? "CLASSIC";
+      applySkin(fallbackUrl, v === "SLIM" ? "slim" : "default", false);
     }
   });
 
@@ -562,6 +795,12 @@ const Skins: Component = () => {
     if (!viewer) return;
 
     const cc = customId ? (caps ?? []).find((c) => c.id === customId) : undefined;
+    const activeMojangCape = p?.capes.find((c) => c.state === "ACTIVE");
+    const capeKey = `${elytra ? "e" : "c"}|${cc?.id ?? ""}|${activeMojangCape?.id ?? ""}`;
+    if (lastLoadedCapeKey !== null && lastLoadedCapeKey !== capeKey) {
+      capeFlutterElapsed = 0;
+    }
+    lastLoadedCapeKey = capeKey;
 
     // Animated custom cape → drive the live frame loop. The animator reads the
     // elytra toggle live each frame, so a re-run from toggling elytra must NOT
@@ -616,35 +855,17 @@ const Skins: Component = () => {
     if (isOfflineAccount()) {
       const offSkin = activeOfflineSkin();
       if (offSkin) {
-        try {
-          viewer.loadSkin(offSkin.texture, {
-            model: v === "SLIM" ? "slim" : "default",
-          });
-        } catch (e) {
-          console.error("Variant switch failed:", e);
-        }
+        applySkin(offSkin.texture, v === "SLIM" ? "slim" : "default", false);
       } else {
         const targetV = v ?? "CLASSIC";
-        try {
-          viewer.loadSkin(getDummySkinDataUrl(targetV), {
-            model: targetV === "SLIM" ? "slim" : "default",
-          });
-        } catch (e) {
-          console.error("Dummy variant switch failed:", e);
-        }
+        applySkin(getDummySkinDataUrl(targetV), targetV === "SLIM" ? "slim" : "default", false);
       }
       return;
     }
     if (!p) return;
     const active = p.skins.find((s) => s.state === "ACTIVE") ?? p.skins[0];
     if (active) {
-      try {
-        viewer.loadSkin(active.texture, {
-          model: v === "SLIM" ? "slim" : "default",
-        });
-      } catch (e) {
-        console.error("Variant switch failed:", e);
-      }
+      applySkin(active.texture, v === "SLIM" ? "slim" : "default", false);
     }
   });
 
@@ -673,6 +894,34 @@ const Skins: Component = () => {
 
   const handleUpload = () => fileInputRef?.click();
 
+  /**
+   * Push an authoritative PlayerProfile returned by a skin mutation straight into
+   * both local state and the global `activeSkinUrl` signal so the Titlebar avatar,
+   * Account dropdown, Account screen, and Home CharacterStage stay in lockstep.
+   */
+  const syncProfileToGlobals = (updated: PlayerProfile, alreadySpun = false) => {
+    const active = updated.skins.find((s) => s.state === "ACTIVE") ?? updated.skins[0];
+    if (active?.texture) {
+      if (alreadySpun) {
+        // Mojang re-encodes PNG bytes on upload; mark the canonical texture as
+        // already applied so the profile effect doesn't trigger a second spin.
+        lastLoadedSkinTex = active.texture;
+        lastLoadedSkinModel = active.variant === "SLIM" ? "slim" : "default";
+      }
+      setActiveSkinUrl(active.texture);
+      setVariant(active.variant);
+    }
+    mutateProfile(updated);
+  };
+
+  // Wire module-level background sync callback to this mounted screen instance
+  onMount(() => {
+    onActiveSkinSynced = (updated) => syncProfileToGlobals(updated, true);
+  });
+  onCleanup(() => {
+    onActiveSkinSynced = null;
+  });
+
   const handleFileSelected = async (e: Event) => {
     const input = e.currentTarget as HTMLInputElement;
     const file = input.files?.[0];
@@ -693,17 +942,8 @@ const Skins: Component = () => {
         const newLocal = await addLocalSkin(name, bytes, v);
         await refetchLocal();
         setActiveOfflineSkin(newLocal);
-        if (viewer) {
-          setCanvasFading(true);
-          try {
-            viewer.loadSkin(newLocal.texture, {
-              model: v === "SLIM" ? "slim" : "default",
-            });
-          } catch (e) {
-            console.error("Local skin preview failed:", e);
-          }
-          window.setTimeout(() => setCanvasFading(false), 250);
-        }
+        setActiveSkinUrl(newLocal.texture);
+        applySkin(newLocal.texture, v === "SLIM" ? "slim" : "default", true);
         showToast({
           title: "Skin imported",
           message: `${name} (${v === "SLIM" ? "Slim" : "Classic"}) saved to wardrobe`,
@@ -712,10 +952,9 @@ const Skins: Component = () => {
         return;
       }
 
-      await uploadSkin(bytes, v, true, name);
+      const updated = await uploadSkin(bytes, v, true, name);
+      syncProfileToGlobals(updated);
       await refetchLocal();
-      await refetchProfile();
-      await refreshActiveSkin();
       showToast({
         title: "Skin equipped",
         message: `${name} (${v === "SLIM" ? "Slim" : "Classic"})`,
@@ -744,9 +983,8 @@ const Skins: Component = () => {
         showToast({ title: "Skin reset to default dummy", type: "success" });
         return;
       }
-      await resetSkin();
-      await refetchProfile();
-      await refreshActiveSkin();
+      const updated = await resetSkin();
+      syncProfileToGlobals(updated);
       showToast({ title: "Skin reset to default", type: "success" });
     } catch (e) {
       showToast({ title: "Reset failed", message: String(e), type: "error" });
@@ -759,11 +997,14 @@ const Skins: Component = () => {
     setBusy("refresh");
     try {
       if (!isOfflineAccount()) {
-        await refetchProfile();
+        const updated = await getSkinProfile(true);
+        syncProfileToGlobals(updated, true);
       }
       await refetchLocal();
       await refetchCustomCapes();
       showToast({ title: "Character studio refreshed", type: "info", autoCloseMs: 1500 });
+    } catch (e) {
+      showToast({ title: "Couldn't refresh profile", message: String(e), type: "error" });
     } finally {
       setBusy(null);
     }
@@ -814,46 +1055,65 @@ const Skins: Component = () => {
   };
 
   const handleEquipLocal = async (skin: LocalSkin) => {
+    // Allow rapid browsing/previewing at any time — only block during unrelated
+    // heavy operations (e.g. file upload or profile reset).
     if (busy() !== null) return;
-    // Optimistic crossfade: swap the canvas texture immediately so the click
-    // reads as instant. The Mojang upload runs in the background; the
-    // profile-change effect later reaffirms with the same texture data, so
-    // there's no flicker from the eventual round-trip.
+    const prevUrl = pendingSkinJob?.prevUrl ?? activeSkinUrl();
+    const prevVariant = pendingSkinJob?.prevVariant ?? variant();
+
+    // Instant 360° spin-swap + immediate global sync so Titlebar avatar,
+    // Account dropdown, and Home CharacterStage feel zero-latency.
+    setVariant(skin.variant);
+    setActiveSkinUrl(skin.texture);
     if (viewer) {
-      setCanvasFading(true);
-      try {
-        viewer.loadSkin(skin.texture, {
-          model: skin.variant === "SLIM" ? "slim" : "default",
-        });
-        setVariant(skin.variant);
-      } catch (e) {
-        console.error("Optimistic skin preview failed:", e);
-      }
-      window.setTimeout(() => setCanvasFading(false), 250);
+      applySkin(skin.texture, skin.variant === "SLIM" ? "slim" : "default", true);
     }
 
     if (isOfflineAccount()) {
       setActiveOfflineSkin(skin);
-      showToast({ title: `${skin.name} previewed`, type: "success" });
+      showToast({ title: `${skin.name} previewed`, type: "success", autoCloseMs: 1800 });
       return;
     }
 
-    setBusy(`equip-${skin.hash}`);
-    try {
-      await equipLocalSkin(skin.hash);
-      await refetchProfile();
-      await refreshActiveSkin();
-      showToast({ title: `${skin.name} equipped`, type: "success" });
-    } catch (e) {
-      showToast({ title: "Equip failed", message: String(e), type: "error" });
-    } finally {
-      setBusy(null);
+    const accId = account()?.id;
+    if (!accId) return;
+
+    // Clicking back to the skin Mojang already has cancels any pending upload (0 API calls!).
+    if (lastMojangSyncedHash === skin.hash && !skinUploadInFlight) {
+      if (skinUploadTimer !== undefined) {
+        window.clearTimeout(skinUploadTimer);
+        skinUploadTimer = undefined;
+      }
+      pendingSkinJob = null;
+      setPendingSkinHash(null);
+      setPendingSkinName(null);
+      setSkinSyncState("idle");
+      return;
     }
+
+    // Coalesce rapid wardrobe clicks into a single debounced + cooldown-protected Mojang upload.
+    pendingSkinJob = { accountId: accId, skin, prevUrl, prevVariant };
+    setPendingSkinHash(skin.hash);
+    setPendingSkinName(skin.name);
+    const cooldownLeft = Math.max(0, SKIN_COOLDOWN_MS - (Date.now() - lastSkinUploadAt));
+    const delay = Math.max(SKIN_DEBOUNCE_MS, cooldownLeft);
+    setSkinSyncState(cooldownLeft > SKIN_DEBOUNCE_MS ? "cooldown" : "pending");
+    scheduleSkinUploadFlush(delay);
   };
 
   const handleRemoveLocal = async (skin: LocalSkin) => {
     setBusy(`remove-${skin.hash}`);
     try {
+      if (pendingSkinJob?.skin.hash === skin.hash) {
+        if (skinUploadTimer !== undefined) {
+          window.clearTimeout(skinUploadTimer);
+          skinUploadTimer = undefined;
+        }
+        pendingSkinJob = null;
+        setPendingSkinHash(null);
+        setPendingSkinName(null);
+        setSkinSyncState("idle");
+      }
       await removeLocalSkin(skin.hash);
       if (activeOfflineSkin()?.hash === skin.hash) {
         setActiveOfflineSkin(null);
@@ -920,9 +1180,8 @@ const Skins: Component = () => {
     setBusy("variant");
     try {
       // active.texture is already a base64 data URL; pass it directly without decoding and re-encoding.
-      await uploadSkin(active.texture, newVariant, false);
-      await refetchProfile();
-      await refreshActiveSkin();
+      const updated = await uploadSkin(active.texture, newVariant, false);
+      syncProfileToGlobals(updated, true);
       showToast({
         title: "Variant changed",
         message: newVariant === "SLIM" ? "Slim (3px arms)" : "Classic (4px arms)",
@@ -1194,7 +1453,6 @@ const Skins: Component = () => {
           <canvas
             ref={viewerCanvas}
             class="skins-hero-canvas"
-            classList={{ fading: canvasFading() }}
           />
         </div>
 
@@ -1205,6 +1463,12 @@ const Skins: Component = () => {
               <div class="locker-id-name">{activeSkinName()}</div>
               <div class="locker-id-sub">
                 {variant() === "SLIM" ? "Slim 3px" : "Classic 4px"} · {activeCapeName()}
+                <Show when={skinSyncState() === "pending" || skinSyncState() === "cooldown"}>
+                  {" · Saving…"}
+                </Show>
+                <Show when={skinSyncState() === "syncing"}>
+                  {" · Syncing…"}
+                </Show>
               </div>
             </div>
             <div class="segmented">
@@ -1417,9 +1681,11 @@ const Skins: Component = () => {
                       if (isOfflineAccount()) {
                         return activeOfflineSkin()?.hash === skin.hash;
                       }
+                      const pending = pendingSkinHash();
+                      if (pending) return pending === skin.hash;
                       const p = profile();
                       const a = p?.skins.find((s) => s.state === "ACTIVE") ?? p?.skins[0];
-                      return a?.texture === skin.texture;
+                      return a?.texture === skin.texture || activeSkinUrl() === skin.texture;
                     };
                     return (
                       <div
@@ -1428,7 +1694,7 @@ const Skins: Component = () => {
                       >
                         <button
                           type="button"
-                          class="locker-card-action locker-card-del"
+                          class="locker-card-action locker-card-del tip-below tip-right"
                           aria-label={`Delete ${skin.name}`}
                           data-tip="Delete"
                           disabled={busy() !== null}
@@ -1512,7 +1778,7 @@ const Skins: Component = () => {
                       <div class="locker-card-hover-tools" onClick={(e) => e.stopPropagation()}>
                         <button
                           type="button"
-                          class="locker-card-action"
+                          class="locker-card-action tip-below tip-right"
                           aria-label={`Edit ${cape.name}`}
                           data-tip="Edit cape"
                           disabled={busy() !== null}
@@ -1522,7 +1788,7 @@ const Skins: Component = () => {
                         </button>
                         <button
                           type="button"
-                          class="locker-card-action locker-card-del"
+                          class="locker-card-action locker-card-del tip-below tip-right"
                           aria-label={`Delete ${cape.name}`}
                           data-tip="Delete cape"
                           disabled={busy() !== null}
