@@ -7123,6 +7123,34 @@ select.field-input[size] { appearance: none; }
   border-bottom: none;
 }
 
+/* Integrated empty-state pane below the Companion Mod row when 0 user mods are installed */
+.inst-ledger-empty-inline {
+  flex: 1;
+  min-height: 200px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 36px 24px;
+  background: color-mix(in srgb, var(--surface-base) 42%, transparent);
+}
+
+.mod-card-pill--updated {
+  appearance: none;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--accent-strong);
+  cursor: pointer;
+  font-family: var(--font-mono);
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+.mod-card-pill--updated:hover {
+  background: color-mix(in srgb, var(--accent) 22%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 55%, transparent);
+}
+
 /* Flip first-row tooltips downward inside scrollable ledgers so top overflow never clips them */
 .inst-ledger > .inst-ledger-row:first-child [data-tip]::after {
   bottom: auto;
@@ -7553,6 +7581,194 @@ select.field-input[size] { appearance: none; }
 }
 .mod-insp-tab.active .mod-insp-tab-badge {
   color: var(--accent);
+}
+.mod-insp-tab-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--success);
+  flex-shrink: 0;
+}
+
+/* Companion Inspector status pills, What's New preview & Changelog list */
+.mod-insp-pill--update {
+  background: var(--success-soft);
+  border: 1px solid color-mix(in srgb, var(--success) 36%, transparent);
+  color: var(--success);
+}
+.mod-insp-pill--updated {
+  background: var(--accent-soft);
+  border: 1px solid color-mix(in srgb, var(--accent) 36%, transparent);
+  color: var(--accent-strong);
+}
+.mod-insp-kv--update {
+  color: var(--success) !important;
+  font-weight: 700;
+}
+.mod-insp-kv--updated {
+  color: var(--accent-strong) !important;
+  font-weight: 600;
+}
+.mod-insp-whatsnew {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+.mod-insp-whatsnew-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text);
+}
+.mod-insp-whatsnew-date {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-faint);
+}
+.mod-insp-whatsnew-list {
+  margin: 0;
+  padding-left: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: var(--text-muted);
+}
+.mod-insp-whatsnew-list strong {
+  color: var(--text);
+  font-weight: 650;
+}
+
+.mod-insp-changelog-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 2px;
+}
+.mod-insp-changelog-list::-webkit-scrollbar { width: 4px; }
+.mod-insp-changelog-list::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.14); border-radius: 3px; }
+
+.mod-insp-cl-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+.mod-insp-cl-card.is-active {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+}
+.mod-insp-cl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  border-bottom: 1px solid var(--border);
+}
+.mod-insp-cl-ver-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.mod-insp-cl-ver {
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--text-bright);
+}
+.mod-insp-cl-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-faint);
+}
+.mod-insp-cl-ext {
+  appearance: none;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  border: 1px solid var(--border);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.mod-insp-cl-ext svg { width: 11px; height: 11px; }
+.mod-insp-cl-ext:hover {
+  color: var(--text-bright);
+  border-color: var(--border-strong);
+  background: var(--surface-raised);
+}
+.mod-insp-cl-body {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 11.5px;
+  line-height: 1.48;
+  color: var(--text-muted);
+}
+.mod-insp-cl-h {
+  font-size: 10px;
+  font-family: var(--font-mono);
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--accent-strong);
+  margin-top: 3px;
+}
+.mod-insp-cl-li {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+}
+.mod-insp-cl-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: var(--text-faint);
+  margin-top: 7px;
+  flex-shrink: 0;
+}
+.mod-insp-cl-body strong {
+  color: var(--text);
+  font-weight: 650;
+}
+.mod-insp-cl-p {
+  margin: 0;
+}
+.mod-insp-cl-empty {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--text-faint);
+  font-style: italic;
+}
+.comp-cl-code {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border);
+  color: var(--text);
 }
 
 .mod-insp-jump-btn {

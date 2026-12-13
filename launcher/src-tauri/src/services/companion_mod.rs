@@ -24,8 +24,10 @@ use crate::services::download::{download_file, DownloadTask};
 use crate::services::instance_cape;
 use crate::util::{http, paths};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// Repo that hosts the companion mod releases.
 const REPO: &str = "VermeilDev/Vermeil-Companion";
@@ -62,6 +64,31 @@ struct Manifest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+struct CatalogRelease {
+    tag_name: String,
+    #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    changelog: Option<String>,
+    #[serde(default)]
+    release_url: Option<String>,
+    entries: Vec<ManifestEntry>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct CompanionCatalog {
+    releases: Vec<CatalogRelease>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct UpdatedStamp {
+    version: String,
+    #[serde(default)]
+    from_version: Option<String>,
+    updated_at: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 struct ManifestEntry {
     /// Every Minecraft version this single jar supports. One jar can cover a
     /// whole render-era range (e.g. `["26.1","26.1.1","26.1.2","26.2"]`), so the
@@ -81,6 +108,12 @@ struct GhRelease {
     #[serde(default)]
     draft: bool,
     #[serde(default)]
+    published_at: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
+    #[serde(default)]
     assets: Vec<GhAsset>,
 }
 
@@ -98,8 +131,60 @@ fn central_jars_dir() -> PathBuf {
     companion_cache_dir().join("jars")
 }
 
-fn manifest_cache_path() -> PathBuf {
-    companion_cache_dir().join("manifest.json")
+fn catalog_cache_path() -> PathBuf {
+    companion_cache_dir().join("catalog.json")
+}
+
+fn updated_stamps_path() -> PathBuf {
+    companion_cache_dir().join("updated_stamps.json")
+}
+
+fn now_epoch_secs() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
+/// Duration during which a recently upgraded companion build displays its "Updated" indicator (72h).
+const RECENT_UPDATE_WINDOW_SECS: u64 = 72 * 60 * 60;
+/// Maximum number of recent published companion releases kept in the local catalog for rollbacks & changelogs.
+const MAX_CATALOG_RELEASES: usize = 6;
+/// Bounded timeout for non-blocking launch-time auto-upgrade checks so offline/slow networks never delay play.
+const LAUNCH_UPGRADE_TIMEOUT: Duration = Duration::from_secs(4);
+
+fn load_updated_stamps() -> HashMap<String, UpdatedStamp> {
+    let path = updated_stamps_path();
+    fs::read_to_string(&path)
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default()
+}
+
+fn record_updated_stamp(instance_id: &str, new_version: &str, from_version: Option<&str>) {
+    let mut stamps = load_updated_stamps();
+    stamps.insert(
+        instance_id.to_string(),
+        UpdatedStamp {
+            version: new_version.to_string(),
+            from_version: from_version.map(|s| s.to_string()),
+            updated_at: now_epoch_secs(),
+        },
+    );
+    let path = updated_stamps_path();
+    if let Some(parent) = path.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(json) = serde_json::to_string_pretty(&stamps) {
+        let _ = fs::write(&path, json);
+    }
+}
+
+fn is_stamp_recent(stamp: &UpdatedStamp, active_version: &str, now_secs: u64) -> bool {
+    if stamp.version != active_version {
+        return false;
+    }
+    now_secs.saturating_sub(stamp.updated_at) <= RECENT_UPDATE_WINDOW_SECS
 }
 
 fn mods_dir(instance_id: &str) -> PathBuf {
@@ -195,17 +280,29 @@ pub async fn ensure_installed(instance: &Instance) -> CompanionStatus {
 
     let loader = instance.loader.loader_type.as_str();
 
-    // Fast path: if an active managed jar matching this loader is already present in mods/, use it directly.
-    // Launching Minecraft should never block on network or auto-upgrade without user consent.
+    // If a matching companion jar already exists on disk (active or disabled), try a bounded
+    // non-blocking auto-upgrade if a newer release is published; fall back immediately to the
+    // existing local jar when offline, rate-limited, or timed out so launches never block.
     let names = read_dir_names(&mods);
-    if let Some(active) = names.iter().find(|n| is_managed_active_for_loader(n, loader)) {
-        return CompanionStatus::Installed { file: active.clone() };
-    }
-    if let Some(file) = reenable_existing_for_loader(&mods, loader) {
-        return CompanionStatus::Installed { file };
+    let existing = names
+        .iter()
+        .find(|n| is_managed_active_for_loader(n, loader))
+        .cloned()
+        .or_else(|| reenable_existing_for_loader(&mods, loader));
+
+    if let Some(active) = existing {
+        if let Ok(Ok(Some(upgraded_file))) = tokio::time::timeout(
+            LAUNCH_UPGRADE_TIMEOUT,
+            try_auto_upgrade(instance, &mods, &active),
+        )
+        .await
+        {
+            return CompanionStatus::Installed { file: upgraded_file };
+        }
+        return CompanionStatus::Installed { file: active };
     }
 
-    // Missing from instance mods/ → resolve against manifest and install
+    // Missing from instance mods/ → resolve against latest catalog release and install
     match resolve_and_install(instance, &mods).await {
         Ok(file) => CompanionStatus::Installed { file },
         Err(e) => {
@@ -214,6 +311,90 @@ pub async fn ensure_installed(instance: &Instance) -> CompanionStatus {
             CompanionStatus::Failed { reason: e }
         }
     }
+}
+
+/// Best-effort auto-upgrade when a newer compatible companion build is available in the catalog.
+/// Never downgrades a newer local dev build, never deletes the existing jar unless the replacement
+/// is SHA-1 verified and written cleanly, and records an update stamp for UI visibility.
+async fn try_auto_upgrade(
+    instance: &Instance,
+    mods: &Path,
+    active_file: &str,
+) -> Result<Option<String>, String> {
+    let (_, current_ver, _) = match parse_managed_filename(active_file) {
+        Some(parts) => parts,
+        None => return Ok(None),
+    };
+    let catalog = fetch_catalog(false).await?;
+    let loader = instance.loader.loader_type.as_str();
+    let latest_entry = match find_latest_matching_entry(&catalog, &instance.game_version, loader) {
+        Some(e) => e,
+        None => return Ok(None),
+    };
+    let (_, latest_ver, _) = match parse_managed_filename(&latest_entry.file) {
+        Some(parts) => parts,
+        None => return Ok(None),
+    };
+    if version_compare(latest_ver, current_ver) != std::cmp::Ordering::Greater {
+        return Ok(None);
+    }
+
+    let central_path = ensure_central_jar(&latest_entry).await?;
+    let dest = mods.join(&latest_entry.file);
+    fs::copy(&central_path, &dest).map_err(|e| format!("copy upgraded companion jar: {}", e))?;
+    prune_managed_except(mods, &latest_entry.file);
+    record_updated_stamp(&instance.id, latest_ver, Some(current_ver));
+    persist_instance_companion_version(&instance.id, latest_ver);
+    tracing::info!(
+        "Auto-updated companion mod for instance {} from v{} to v{} ({})",
+        instance.id,
+        current_ver,
+        latest_ver,
+        latest_entry.file
+    );
+    Ok(Some(latest_entry.file))
+}
+
+fn persist_instance_companion_version(instance_id: &str, version: &str) {
+    let meta_path = paths::instances_dir().join(instance_id).join("instance.json");
+    if let Ok(raw) = fs::read_to_string(&meta_path) {
+        if let Ok(mut inst) = serde_json::from_str::<Instance>(&raw) {
+            inst.companion_version = Some(version.to_string());
+            if let Ok(json) = serde_json::to_string_pretty(&inst) {
+                let _ = fs::write(&meta_path, json);
+            }
+        }
+    }
+}
+
+fn find_latest_matching_entry(
+    catalog: &CompanionCatalog,
+    game_version: &str,
+    loader: &str,
+) -> Option<ManifestEntry> {
+    let mut best: Option<(String, ManifestEntry)> = None;
+    for rel in &catalog.releases {
+        for entry in &rel.entries {
+            let mc_match = entry.minecraft_versions.iter().any(|v| v == game_version);
+            let loader_match = entry
+                .loaders
+                .iter()
+                .any(|l| l == loader || (loader == "quilt" && l == "fabric"));
+            if mc_match && loader_match {
+                let ver = parse_managed_filename(&entry.file)
+                    .map(|(_, v, _)| v.to_string())
+                    .unwrap_or_else(|| "0.0.0".to_string());
+                let is_better = match &best {
+                    None => true,
+                    Some((best_ver, _)) => version_compare(&ver, best_ver) == std::cmp::Ordering::Greater,
+                };
+                if is_better {
+                    best = Some((ver, entry.clone()));
+                }
+            }
+        }
+    }
+    best.map(|(_, e)| e)
 }
 
 /// Time-To-Live for the companion manifest cache (10 minutes).
@@ -255,16 +436,10 @@ async fn ensure_central_jar(entry: &ManifestEntry) -> Result<PathBuf, String> {
 /// 2. Exact build sitting disabled → rename to active (0 network).
 /// 3. Otherwise obtain from central cache (or download to central cache), copy to instance `mods/`.
 async fn resolve_and_install(instance: &Instance, mods: &Path) -> Result<String, String> {
-    let manifest = fetch_manifest().await?;
+    let catalog = fetch_catalog(false).await?;
     let loader = instance.loader.loader_type.as_str();
 
-    let entry = manifest
-        .entries
-        .into_iter()
-        .find(|e| {
-            e.minecraft_versions.iter().any(|v| v == &instance.game_version)
-                && e.loaders.iter().any(|l| l == loader || (loader == "quilt" && l == "fabric"))
-        })
+    let entry = find_latest_matching_entry(&catalog, &instance.game_version, loader)
         .ok_or_else(|| {
             format!("no companion build for Minecraft {} ({})", instance.game_version, loader)
         })?;
@@ -322,20 +497,24 @@ async fn resolve_and_install(instance: &Instance, mods: &Path) -> Result<String,
     Ok(entry.file)
 }
 
-/// Fetch the manifest, using the locally cached copy if fresh (< 6 hours old),
-/// or querying GitHub releases if stale/missing. Falls back to stale cache if
-/// GitHub is unreachable or rate-limited.
-async fn fetch_manifest() -> Result<Manifest, String> {
-    let cache_file = manifest_cache_path();
+/// Fetch the multi-release companion catalog (including changelogs and publish dates),
+/// using the local cache if fresh (< 10 min) unless `force_refresh` is true.
+/// Falls back gracefully to stale cache if GitHub is unreachable or rate-limited.
+async fn fetch_catalog(force_refresh: bool) -> Result<CompanionCatalog, String> {
+    let cache_file = catalog_cache_path();
 
     // 1. Fresh local cache within TTL → fast path
-    if let Ok(meta) = fs::metadata(&cache_file) {
-        if let Ok(modified) = meta.modified() {
-            if let Ok(elapsed) = modified.elapsed() {
-                if elapsed < MANIFEST_TTL {
-                    if let Ok(content) = fs::read_to_string(&cache_file) {
-                        if let Ok(manifest) = serde_json::from_str::<Manifest>(&content) {
-                            return Ok(manifest);
+    if !force_refresh {
+        if let Ok(meta) = fs::metadata(&cache_file) {
+            if let Ok(modified) = meta.modified() {
+                if let Ok(elapsed) = modified.elapsed() {
+                    if elapsed < MANIFEST_TTL {
+                        if let Ok(content) = fs::read_to_string(&cache_file) {
+                            if let Ok(catalog) = serde_json::from_str::<CompanionCatalog>(&content) {
+                                if !catalog.releases.is_empty() {
+                                    return Ok(catalog);
+                                }
+                            }
                         }
                     }
                 }
@@ -343,27 +522,29 @@ async fn fetch_manifest() -> Result<Manifest, String> {
         }
     }
 
-    // 2. Fetch the latest manifest from GitHub releases
-    match fetch_manifest_remote().await {
-        Ok(manifest) => {
+    // 2. Fetch recent published releases + their companion-manifest.json assets from GitHub
+    match fetch_catalog_remote().await {
+        Ok(catalog) => {
             if let Some(parent) = cache_file.parent() {
                 let _ = fs::create_dir_all(parent);
             }
-            if let Ok(json) = serde_json::to_string_pretty(&manifest) {
+            if let Ok(json) = serde_json::to_string_pretty(&catalog) {
                 let _ = fs::write(&cache_file, json);
             }
-            Ok(manifest)
+            Ok(catalog)
         }
         Err(net_err) => {
             // 3. Fallback: if network fails (offline, 403 rate limit, etc.),
-            // use the cached manifest if available, even if older than TTL.
+            // use the cached catalog if available, even if older than TTL.
             if let Ok(content) = fs::read_to_string(&cache_file) {
-                if let Ok(manifest) = serde_json::from_str::<Manifest>(&content) {
-                    tracing::warn!(
-                        "GitHub manifest fetch failed ({}); using cached companion manifest",
-                        net_err
-                    );
-                    return Ok(manifest);
+                if let Ok(catalog) = serde_json::from_str::<CompanionCatalog>(&content) {
+                    if !catalog.releases.is_empty() {
+                        tracing::warn!(
+                            "GitHub catalog fetch failed ({}); using cached companion catalog",
+                            net_err
+                        );
+                        return Ok(catalog);
+                    }
                 }
             }
             Err(net_err)
@@ -371,9 +552,10 @@ async fn fetch_manifest() -> Result<Manifest, String> {
     }
 }
 
-/// Query GitHub releases API and download the published `companion-manifest.json`.
-async fn fetch_manifest_remote() -> Result<Manifest, String> {
-    let api = format!("https://api.github.com/repos/{}/releases?per_page=50", REPO);
+/// Query GitHub releases API and download the published `companion-manifest.json`
+/// for up to `MAX_CATALOG_RELEASES` recent published releases, preserving release notes and dates.
+async fn fetch_catalog_remote() -> Result<CompanionCatalog, String> {
+    let api = format!("https://api.github.com/repos/{}/releases?per_page=20", REPO);
     let resp = http::send_with_retry(|| {
         http::HTTP.get(&api).header("Accept", "application/vnd.github+json")
     })
@@ -383,22 +565,45 @@ async fn fetch_manifest_remote() -> Result<Manifest, String> {
         .await
         .map_err(|e| format!("parse releases list: {}", e))?;
 
-    // The API returns releases newest-first; take the latest published mod release.
-    let release = releases
-        .into_iter()
-        .find(|r| !r.draft && (r.tag_name.starts_with('v') || r.tag_name.starts_with("mod-v")))
-        .ok_or_else(|| "no published companion release found".to_string())?;
+    let mut out = Vec::new();
+    for rel in releases {
+        if rel.draft || !(rel.tag_name.starts_with('v') || rel.tag_name.starts_with("mod-v")) {
+            continue;
+        }
+        let Some(asset) = rel.assets.iter().find(|a| a.name == "companion-manifest.json") else {
+            continue;
+        };
+        match http::send_with_retry(|| http::HTTP.get(&asset.browser_download_url)).await {
+            Ok(r) => {
+                if let Ok(manifest) = r.json::<Manifest>().await {
+                    if !manifest.entries.is_empty() {
+                        let clean_body = rel
+                            .body
+                            .map(|b| b.trim().to_string())
+                            .filter(|b| !b.is_empty());
+                        out.push(CatalogRelease {
+                            tag_name: rel.tag_name,
+                            published_at: rel.published_at,
+                            changelog: clean_body,
+                            release_url: rel.html_url,
+                            entries: manifest.entries,
+                        });
+                        if out.len() >= MAX_CATALOG_RELEASES {
+                            break;
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                tracing::debug!("Skipping companion manifest for {}: {}", rel.tag_name, e);
+            }
+        }
+    }
 
-    let asset = release
-        .assets
-        .iter()
-        .find(|a| a.name == "companion-manifest.json")
-        .ok_or_else(|| format!("release {} has no companion-manifest.json", release.tag_name))?;
-
-    let resp = http::send_with_retry(|| http::HTTP.get(&asset.browser_download_url)).await?;
-    resp.json::<Manifest>()
-        .await
-        .map_err(|e| format!("parse manifest: {}", e))
+    if out.is_empty() {
+        return Err("no published companion release with companion-manifest.json found".to_string());
+    }
+    Ok(CompanionCatalog { releases: out })
 }
 
 /// Returns the active managed filename in use for the requested loader,
@@ -483,60 +688,106 @@ pub struct CompanionBuild {
     pub loaders: Vec<String>,
     pub size: u64,
     pub is_active: bool,
+    #[serde(default)]
+    pub is_latest: bool,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    #[serde(default)]
+    pub changelog: Option<String>,
+    #[serde(default)]
+    pub release_url: Option<String>,
+    #[serde(default)]
+    pub recently_updated: bool,
+    #[serde(default)]
+    pub updated_from: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<u64>,
 }
 
-/// List available companion builds for the instance's game version and loader.
-pub async fn get_available_builds(instance: &Instance) -> Result<Vec<CompanionBuild>, String> {
-    let manifest = fetch_manifest().await?;
+/// List available companion builds compatible with the instance's game version and loader
+/// across recent published releases, enriched with release notes, dates, and recent-update status.
+pub async fn get_available_builds(
+    instance: &Instance,
+    force_refresh: bool,
+) -> Result<Vec<CompanionBuild>, String> {
+    let catalog = fetch_catalog(force_refresh).await?;
     let loader = instance.loader.loader_type.as_str();
     let mods = mods_dir(&instance.id);
     let installed_names = read_dir_names(&mods);
+    let stamps = load_updated_stamps();
+    let inst_stamp = stamps.get(&instance.id);
+    let now_secs = now_epoch_secs();
 
+    let mut seen_files = std::collections::HashSet::new();
     let mut builds = Vec::new();
-    for entry in manifest.entries {
-        let mc_match = entry.minecraft_versions.iter().any(|v| v == &instance.game_version);
-        let loader_match = entry.loaders.iter().any(|l| l == loader || (loader == "quilt" && l == "fabric"));
-        if mc_match && loader_match {
-            let version = parse_managed_filename(&entry.file)
-                .map(|(_, v, _)| v.to_string())
-                .unwrap_or_else(|| "unknown".to_string());
-            let is_active = installed_names.iter().any(|n| {
-                let clean = n.strip_suffix(DISABLED_SUFFIX).unwrap_or(n);
-                clean == entry.file
-            });
-            builds.push(CompanionBuild {
-                file: entry.file,
-                version,
-                minecraft_versions: entry.minecraft_versions,
-                loaders: entry.loaders,
-                size: entry.size,
-                is_active,
-            });
+    for rel in catalog.releases {
+        for entry in rel.entries {
+            let mc_match = entry.minecraft_versions.iter().any(|v| v == &instance.game_version);
+            let loader_match = entry
+                .loaders
+                .iter()
+                .any(|l| l == loader || (loader == "quilt" && l == "fabric"));
+            if mc_match && loader_match && seen_files.insert(entry.file.clone()) {
+                let version = parse_managed_filename(&entry.file)
+                    .map(|(_, v, _)| v.to_string())
+                    .unwrap_or_else(|| "unknown".to_string());
+                let is_active = installed_names.iter().any(|n| {
+                    let clean = n.strip_suffix(DISABLED_SUFFIX).unwrap_or(n);
+                    clean == entry.file
+                });
+                let (recently_updated, updated_from, updated_at) = if is_active {
+                    if let Some(st) = inst_stamp {
+                        if is_stamp_recent(st, &version, now_secs) {
+                            (true, st.from_version.clone(), Some(st.updated_at))
+                        } else {
+                            (false, None, None)
+                        }
+                    } else {
+                        (false, None, None)
+                    }
+                } else {
+                    (false, None, None)
+                };
+                builds.push(CompanionBuild {
+                    file: entry.file,
+                    version,
+                    minecraft_versions: entry.minecraft_versions,
+                    loaders: entry.loaders,
+                    size: entry.size,
+                    is_active,
+                    is_latest: false,
+                    published_at: rel.published_at.clone(),
+                    changelog: rel.changelog.clone(),
+                    release_url: rel.release_url.clone(),
+                    recently_updated,
+                    updated_from,
+                    updated_at,
+                });
+            }
         }
     }
     builds.sort_by(|a, b| version_compare(&b.version, &a.version));
+    if let Some(first) = builds.first_mut() {
+        first.is_latest = true;
+    }
     Ok(builds)
 }
 
-/// Reinstall or switch to a specific companion build on this instance.
+/// Reinstall, upgrade, or switch to a specific companion build on this instance.
 pub async fn install_build(instance: &Instance, file_name: Option<&str>) -> Result<String, String> {
-    let manifest = fetch_manifest().await?;
+    let catalog = fetch_catalog(false).await?;
     let loader = instance.loader.loader_type.as_str();
 
     let entry = if let Some(target_file) = file_name {
-        manifest
-            .entries
-            .into_iter()
+        catalog
+            .releases
+            .iter()
+            .flat_map(|r| r.entries.iter())
             .find(|e| e.file == target_file)
-            .ok_or_else(|| format!("Companion build '{}' not found in manifest", target_file))?
+            .cloned()
+            .ok_or_else(|| format!("Companion build '{}' not found in catalog", target_file))?
     } else {
-        manifest
-            .entries
-            .into_iter()
-            .find(|e| {
-                e.minecraft_versions.iter().any(|v| v == &instance.game_version)
-                    && e.loaders.iter().any(|l| l == loader || (loader == "quilt" && l == "fabric"))
-            })
+        find_latest_matching_entry(&catalog, &instance.game_version, loader)
             .ok_or_else(|| {
                 format!("No companion build for Minecraft {} ({})", instance.game_version, loader)
             })?
@@ -544,6 +795,8 @@ pub async fn install_build(instance: &Instance, file_name: Option<&str>) -> Resu
 
     let mods = mods_dir(&instance.id);
     fs::create_dir_all(&mods).map_err(|e| format!("create mods dir: {}", e))?;
+
+    let prev_version = get_companion_version(&instance.id, &instance.game_version, loader);
 
     // Download / verify from central cache
     let central_path = ensure_central_jar(&entry).await?;
@@ -566,6 +819,12 @@ pub async fn install_build(instance: &Instance, file_name: Option<&str>) -> Resu
     let version = parse_managed_filename(&entry.file)
         .map(|(_, v, _)| v.to_string())
         .unwrap_or_else(|| "installed".to_string());
+
+    if let Some(prev) = prev_version.as_deref() {
+        if version_compare(&version, prev) == std::cmp::Ordering::Greater {
+            record_updated_stamp(&instance.id, &version, Some(prev));
+        }
+    }
 
     Ok(version)
 }
@@ -672,5 +931,60 @@ mod tests {
         let mut versions = vec!["0.2.0", "0.2.5", "0.2.4", "0.1.9"];
         versions.sort_by(|a, b| version_compare(b, a));
         assert_eq!(versions, vec!["0.2.5", "0.2.4", "0.2.0", "0.1.9"]);
+    }
+
+    #[test]
+    fn test_recent_update_stamp_window() {
+        let stamp = UpdatedStamp {
+            version: "0.3.2".to_string(),
+            from_version: Some("0.3.0".to_string()),
+            updated_at: 100_000,
+        };
+        assert!(is_stamp_recent(&stamp, "0.3.2", 100_000 + 3600));
+        assert!(!is_stamp_recent(&stamp, "0.3.0", 100_000 + 3600));
+        assert!(!is_stamp_recent(
+            &stamp,
+            "0.3.2",
+            100_000 + RECENT_UPDATE_WINDOW_SECS + 1
+        ));
+    }
+
+    #[test]
+    fn test_find_latest_matching_entry_picks_highest_version() {
+        let catalog = CompanionCatalog {
+            releases: vec![
+                CatalogRelease {
+                    tag_name: "v0.3.0".to_string(),
+                    published_at: None,
+                    changelog: None,
+                    release_url: None,
+                    entries: vec![ManifestEntry {
+                        minecraft_versions: vec!["1.21.11".to_string()],
+                        loaders: vec!["neoforge".to_string()],
+                        file: "vermeil-neoforge-0.3.0+mc1.21.11.jar".to_string(),
+                        url: "https://example.com/0.3.0.jar".to_string(),
+                        sha1: "aaa".to_string(),
+                        size: 100,
+                    }],
+                },
+                CatalogRelease {
+                    tag_name: "v0.3.2".to_string(),
+                    published_at: None,
+                    changelog: Some("## Fixed\n- Unified camp anchors".to_string()),
+                    release_url: None,
+                    entries: vec![ManifestEntry {
+                        minecraft_versions: vec!["1.21.11".to_string()],
+                        loaders: vec!["neoforge".to_string()],
+                        file: "vermeil-neoforge-0.3.2+mc1.21.11.jar".to_string(),
+                        url: "https://example.com/0.3.2.jar".to_string(),
+                        sha1: "bbb".to_string(),
+                        size: 200,
+                    }],
+                },
+            ],
+        };
+        let best = find_latest_matching_entry(&catalog, "1.21.11", "neoforge")
+            .expect("should find matching entry");
+        assert_eq!(best.file, "vermeil-neoforge-0.3.2+mc1.21.11.jar");
     }
 }

@@ -11,8 +11,8 @@ import Dropdown, { DropdownOption } from "../components/Dropdown";
 import ModInspector, { InspectedContent } from "../components/ModInspector";
 import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoaderModal";
 import { formatDownloads, formatSize, formatDate } from "../lib/format";
-import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, cloneInstance, getSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
-import { IconArrowLeft, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
+import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, CompanionBuild, getInstanceCompanionBuilds, reinstallInstanceCompanion, cloneInstance, getSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
+import { IconArrowLeft, IconArrowRight, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
 import TactileSwitch from "../components/TactileSwitch";
 import { enqueueInstallTask, isTaskQueuedOrActive, isTaskActive, isTaskQueued } from "../services/modpackQueue";
@@ -658,8 +658,78 @@ const InstanceMods: Component = () => {
   // a per-card network round-trip.
   const [modUpdates, setModUpdates] = createSignal<Map<string, ModUpdate>>(new Map());
   const [checkingUpdates, setCheckingUpdates] = createSignal(false);
+  const [companionBuilds, setCompanionBuilds] = createSignal<CompanionBuild[]>([]);
+  const [companionUpdating, setCompanionUpdating] = createSignal(false);
+  const [changelogTrigger, setChangelogTrigger] = createSignal(0);
 
-  // Refresh the update map. Runs on:
+  const compareDottedVersions = (a: string, b: string): number => {
+    const pa = a.split(".").map((n) => parseInt(n, 10) || 0);
+    const pb = b.split(".").map((n) => parseInt(n, 10) || 0);
+    const len = Math.max(pa.length, pb.length);
+    for (let i = 0; i < len; i++) {
+      const diff = (pa[i] || 0) - (pb[i] || 0);
+      if (diff !== 0) return diff;
+    }
+    return 0;
+  };
+
+  const activeCompanionBuild = createMemo(() => companionBuilds().find((b) => b.is_active) ?? null);
+  const companionUpdate = createMemo<CompanionBuild | null>(() => {
+    const inst = instance();
+    if (!inst || !(inst as any).ingame_cape_supported) return null;
+    const latest = companionBuilds()[0];
+    if (!latest || latest.is_active) return null;
+    const cur = activeCompanionBuild()?.version || inst.companion_version || (instanceDetail() as any)?.companion_version;
+    if (!cur) return latest;
+    return compareDottedVersions(latest.version, cur) > 0 ? latest : null;
+  });
+  const totalUpdateCount = createMemo(() => modUpdates().size + (companionUpdate() ? 1 : 0));
+
+  const refreshCompanionBuilds = async (forceRefresh = false): Promise<CompanionBuild[]> => {
+    const inst = instance();
+    if (!inst || !(inst as any).ingame_cape_supported) {
+      setCompanionBuilds([]);
+      return [];
+    }
+    try {
+      const list = await getInstanceCompanionBuilds(inst.id, forceRefresh);
+      setCompanionBuilds(list);
+      return list;
+    } catch {
+      return companionBuilds();
+    }
+  };
+
+  const handleUpdateCompanion = async (silent = false) => {
+    const inst = instance();
+    const target = companionUpdate();
+    if (!inst || !target || companionUpdating()) return;
+    setCompanionUpdating(true);
+    try {
+      const ver = await reinstallInstanceCompanion(inst.id, target.file);
+      await refetchInstances();
+      await refetchDetail();
+      await refreshCompanionBuilds(false);
+      if (!silent) {
+        showToast({
+          title: "Companion updated",
+          message: `Updated Vermeil Companion to v${ver}.`,
+          type: "success",
+          autoCloseMs: 3000,
+        });
+      }
+    } catch (e) {
+      showToast({
+        title: "Companion update failed",
+        message: typeof e === "string" ? e : (e as Error).message ?? "Unknown error",
+        type: "error",
+      });
+    } finally {
+      setCompanionUpdating(false);
+    }
+  };
+
+  // Refresh the update map (mods + companion mod). Runs on:
   //  - Installed tab activation
   //  - After a successful update (so the row's pill goes away)
   //  - Manual user refresh button
@@ -668,16 +738,31 @@ const InstanceMods: Component = () => {
   const refreshUpdates = async (interactive = false) => {
     const inst = instance();
     if (!inst) return;
-    if (inst.mod_count === 0) {
+    const hasMods = inst.mod_count > 0;
+    const hasComp = Boolean((inst as any).ingame_cape_supported);
+    if (!hasMods && !hasComp) {
       setModUpdates(new Map());
       return;
     }
     setCheckingUpdates(true);
     try {
-      const map = await checkModUpdates(inst.id);
+      const [map, builds] = await Promise.all([
+        hasMods ? checkModUpdates(inst.id) : Promise.resolve({} as Record<string, ModUpdate>),
+        hasComp ? refreshCompanionBuilds(interactive) : Promise.resolve([] as CompanionBuild[]),
+      ]);
       setModUpdates(new Map(Object.entries(map)));
       if (interactive) {
-        const count = Object.keys(map).length;
+        const latestComp = builds[0];
+        const curCompVer =
+          builds.find((b) => b.is_active)?.version ||
+          inst.companion_version ||
+          (instanceDetail() as any)?.companion_version;
+        const compHasNew = Boolean(
+          latestComp &&
+            !latestComp.is_active &&
+            (!curCompVer || compareDottedVersions(latestComp.version, curCompVer) > 0)
+        );
+        const count = Object.keys(map).length + (compHasNew ? 1 : 0);
         if (count > 0) {
           setInstalledPage(1);
         }
@@ -686,7 +771,7 @@ const InstanceMods: Component = () => {
           message:
             count === 0
               ? "Every installed item is on its latest compatible version."
-              : "Click the green pill on a card to upgrade, or Update All.",
+              : "Click the green pill on a row to upgrade, or Update All.",
           type: count === 0 ? "info" : "success",
           autoCloseMs: 3500,
         });
@@ -993,13 +1078,15 @@ const InstanceMods: Component = () => {
   // hits the temporal dead zone on `instance` and throws during setup.
   const updateCheckKey = createMemo(() => {
     const inst = instance();
-    return inst ? `${inst.mod_count}:${inst.id}` : "";
+    const hasComp = Boolean((inst as any)?.ingame_cape_supported);
+    return inst ? `${inst.mod_count}:${hasComp ? 1 : 0}:${inst.id}` : "";
   });
   createEffect(() => {
     const key = updateCheckKey();
     if (mainTab() !== "content" || contentTab() !== "installed") return;
-    if (!key || key.startsWith("0:")) {
+    if (!key || key.startsWith("0:0:")) {
       setModUpdates(new Map());
+      setCompanionBuilds([]);
       return;
     }
     // untrack: refreshUpdates reads `instance()` internally, which would
@@ -1483,7 +1570,7 @@ const InstanceMods: Component = () => {
 
   // Revert back to "all" if the user was on the "updates" filter and all updates completed
   createEffect(() => {
-    if (installedFilter() === "updates" && modUpdates().size === 0) {
+    if (installedFilter() === "updates" && totalUpdateCount() === 0) {
       setInstalledFilter("all");
     }
   });
@@ -1494,7 +1581,12 @@ const InstanceMods: Component = () => {
     const globalCompanion = settings()?.enable_companion_mod ?? true;
     const hasJarOnDisk = Boolean(inst.companion_version || (instanceDetail() as any)?.companion_version);
     if (!globalCompanion && !hasJarOnDisk) return false;
-    if (installedFilter() !== "all" && installedFilter() !== "mod") return false;
+    const f = installedFilter();
+    if (f === "updates") {
+      if (!companionUpdate()) return false;
+    } else if (f !== "all" && f !== "mod") {
+      return false;
+    }
     const q = installedSearch().trim().toLowerCase();
     if (q && !"vermeil companion mod".includes(q)) return false;
     return true;
@@ -1798,6 +1890,11 @@ const InstanceMods: Component = () => {
       const mod = mods.find((m: any) => m.project_id === projectId);
       const title = mod?.title || mod?.filename || update.latest_filename;
       handleUpdateMod(projectId, title);
+      queued++;
+    }
+    const compUpd = companionUpdate();
+    if (compUpd && !companionUpdating()) {
+      handleUpdateCompanion(queued > 0);
       queued++;
     }
     if (queued > 0) {
@@ -3009,7 +3106,7 @@ const InstanceMods: Component = () => {
                   />
                   <button
                     class="btn inst-panel-btn inst-action-btn"
-                    disabled={checkingUpdates() || (instance()?.mod_count ?? 0) === 0}
+                    disabled={checkingUpdates() || ((instance()?.mod_count ?? 0) === 0 && !showCompanion())}
                     onClick={() => refreshUpdates(true)}
                   >
                     <span class={checkingUpdates() ? "spin-icon" : ""}>
@@ -3017,14 +3114,14 @@ const InstanceMods: Component = () => {
                     </span>
                     <span>{checkingUpdates() ? "Checking..." : "Updates"}</span>
                   </button>
-                  <Show when={modUpdates().size > 0}>
+                  <Show when={totalUpdateCount() > 0}>
                     <button
                       class="btn inst-panel-btn inst-action-btn btn--success tip-below"
                       onClick={handleUpdateAll}
-                      data-tip={`Update all ${modUpdates().size} available updates`}
+                      data-tip={`Update all ${totalUpdateCount()} available updates`}
                     >
                       <IconArrowUp />
-                      <span>Update All ({modUpdates().size})</span>
+                      <span>Update All ({totalUpdateCount()})</span>
                     </button>
                   </Show>
                   <button
@@ -3094,12 +3191,12 @@ const InstanceMods: Component = () => {
                   <button class={`inst-category-item ${installedFilter() === "resourcepack" ? "active" : ""}`} onClick={() => setInstalledFilter("resourcepack")}>Resources</button>
                   <button class={`inst-category-item ${installedFilter() === "shader" ? "active" : ""}`} onClick={() => setInstalledFilter("shader")}>Shaders</button>
                   <button class={`inst-category-item ${installedFilter() === "datapack" ? "active" : ""}`} onClick={() => setInstalledFilter("datapack")}>Datapacks</button>
-                  <Show when={modUpdates().size > 0}>
+                  <Show when={totalUpdateCount() > 0}>
                     <button
                       class={`inst-category-item inst-category-item--updates ${installedFilter() === "updates" ? "active" : ""}`}
                       onClick={() => { setInstalledFilter("updates"); setInstalledPage(1); }}
                     >
-                      Updates ({modUpdates().size})
+                      Updates ({totalUpdateCount()})
                     </button>
                   </Show>
                 </div>
@@ -3165,11 +3262,20 @@ const InstanceMods: Component = () => {
 
           {/* ═══ INSTALLED CONTENT TAB ═══ */}
           <Show when={contentTab() === "installed"}>
-          <Show when={(instance()?.mod_count || 0) === 0}>
+          <Show when={!showCompanion() && (instance()?.mod_count || 0) === 0}>
             <div class="browse-status-pane">
               <div class="browse-status-icon"><IconPackage /></div>
               <div class="browse-status-title">No content installed</div>
               <div class="browse-status-text">Switch to Browse to discover mods, shaders, resource packs, and datapacks.</div>
+              <button
+                type="button"
+                class="btn btn--primary btn--sm"
+                style="margin-top:10px"
+                onClick={() => setContentTab("browse")}
+              >
+                <span>Browse Content</span>
+                <IconArrowRight />
+              </button>
             </div>
           </Show>
           <Show when={(instance()?.mod_count || 0) > 0 && totalInstalledCount() === 0}>
@@ -3198,6 +3304,27 @@ const InstanceMods: Component = () => {
                     <span class="inst-ledger-name">Vermeil companion mod</span>
                     <span class="inst-ledger-author">by Vermeil</span>
                     <span class="mod-card-pill">Managed</span>
+                    <Show when={companionUpdate()}>
+                      <span class="mod-card-pill mod-card-pill--update">Update</span>
+                    </Show>
+                    <Show when={!companionUpdate() && activeCompanionBuild()?.recently_updated}>
+                      <button
+                        type="button"
+                        class="mod-card-pill mod-card-pill--updated"
+                        data-tip={
+                          activeCompanionBuild()?.updated_from
+                            ? `Updated from v${activeCompanionBuild()!.updated_from} — view changelog`
+                            : "Recently updated — view changelog"
+                        }
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedInspectKey("companion");
+                          setChangelogTrigger((n) => n + 1);
+                        }}
+                      >
+                        Updated
+                      </button>
+                    </Show>
                   </div>
                   <div class="inst-ledger-desc">Vermeil's custom in-game features on supported versions. Auto-installed and managed by the launcher.</div>
                 </div>
@@ -3205,6 +3332,25 @@ const InstanceMods: Component = () => {
                   {(v) => <span class="inst-ledger-meta">{v()}</span>}
                 </Show>
                 <div class="inst-ledger-acts">
+                  <Show when={companionUpdate()}>
+                    {(upd) => (
+                      <button
+                        type="button"
+                        class="btn btn--sm btn--success btn--mod-update tip-left"
+                        disabled={installedSelectMode() || companionUpdating()}
+                        data-tip={`Update to v${upd().version}`}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleUpdateCompanion(false);
+                        }}
+                      >
+                        <Show when={companionUpdating()} fallback={<IconArrowUp />}>
+                          <span class="spin-icon"><IconReload /></span>
+                        </Show>
+                        <span>{companionUpdating() ? "..." : "Update"}</span>
+                      </button>
+                    )}
+                  </Show>
                   <TactileSwitch
                     class="tactile-switch--sm"
                     checked={instance()?.companion_enabled ?? true}
@@ -3223,6 +3369,22 @@ const InstanceMods: Component = () => {
                     }}
                   />
                 </div>
+              </div>
+            </Show>
+            <Show when={showCompanion() && installedPage() === 1 && (instance()?.mod_count || 0) === 0}>
+              <div class="inst-ledger-empty-inline">
+                <div class="browse-status-icon"><IconPackage /></div>
+                <div class="browse-status-title">No additional content installed</div>
+                <div class="browse-status-text">Switch to Browse to discover mods, shaders, resource packs, and datapacks.</div>
+                <button
+                  type="button"
+                  class="btn btn--primary btn--sm"
+                  style="margin-top:8px"
+                  onClick={() => setContentTab("browse")}
+                >
+                  <span>Browse Content</span>
+                  <IconArrowRight />
+                </button>
               </div>
             </Show>
             <For each={pagedInstalledMods()}>
@@ -3764,7 +3926,9 @@ const InstanceMods: Component = () => {
             gameVersion={instance()?.game_version ?? ""}
             companionVersion={instance()?.companion_version || (instanceDetail() as any)?.companion_version}
             companionEnabled={instance()?.companion_enabled}
+            companionBuilds={companionBuilds()}
             openVersionsTrigger={versionsTrigger()}
+            openChangelogTrigger={changelogTrigger()}
             busy={(() => {
               const cur = inspectedContent();
               if (!cur || cur.kind !== "mod") return false;
@@ -3800,6 +3964,7 @@ const InstanceMods: Component = () => {
             onCompanionChanged={async () => {
               await refetchInstances();
               await refetchDetail();
+              await refreshCompanionBuilds(false);
             }}
           />
         </div>

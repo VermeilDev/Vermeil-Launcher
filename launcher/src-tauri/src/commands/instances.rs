@@ -491,11 +491,13 @@ pub async fn set_instance_companion_enabled(id: String, enabled: bool) -> Result
 #[tauri::command]
 pub async fn get_instance_companion_builds(
     id: String,
+    force_refresh: Option<bool>,
 ) -> Result<Vec<crate::services::companion_mod::CompanionBuild>, String> {
     let instance = instance_service::get_by_id(&id)
         .await
         .map_err(|e| e.to_string())?;
-    crate::services::companion_mod::get_available_builds(&instance).await
+    crate::services::companion_mod::get_available_builds(&instance, force_refresh.unwrap_or(false))
+        .await
 }
 
 /// Reinstall or switch the Vermeil companion mod build on this instance.

@@ -979,6 +979,13 @@ export interface CompanionBuild {
   loaders: string[];
   size: number;
   is_active: boolean;
+  is_latest?: boolean;
+  published_at?: string | null;
+  changelog?: string | null;
+  release_url?: string | null;
+  recently_updated?: boolean;
+  updated_from?: string | null;
+  updated_at?: number | null;
 }
 
 /** Per-instance on/off for the Vermeil companion mod. Default on for supported
@@ -987,8 +994,8 @@ export const setInstanceCompanionEnabled = (id: string, enabled: boolean) =>
   invoke<void>("set_instance_companion_enabled", { id, enabled });
 
 /** Query available Vermeil companion builds compatible with this instance. */
-export const getInstanceCompanionBuilds = (id: string) =>
-  invoke<CompanionBuild[]>("get_instance_companion_builds", { id });
+export const getInstanceCompanionBuilds = (id: string, forceRefresh?: boolean) =>
+  invoke<CompanionBuild[]>("get_instance_companion_builds", { id, forceRefresh });
 
 /** Reinstall or switch the Vermeil companion mod build on this instance. */
 export const reinstallInstanceCompanion = (id: string, file?: string) =>
