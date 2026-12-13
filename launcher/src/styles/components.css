@@ -7122,6 +7122,26 @@ select.field-input[size] { appearance: none; }
 .inst-ledger-row:last-child {
   border-bottom: none;
 }
+
+/* Flip first-row tooltips downward inside scrollable ledgers so top overflow never clips them */
+.inst-ledger > .inst-ledger-row:first-child [data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform: translateX(-50%) translateY(-3px);
+}
+.inst-ledger > .inst-ledger-row:first-child [data-tip]:hover::after {
+  transform: translateX(-50%) translateY(0);
+}
+.inst-ledger > .inst-ledger-row:first-child .tip-left[data-tip]::after,
+.inst-ledger > .inst-ledger-row:first-child .tip-right[data-tip]::after {
+  bottom: auto;
+  top: calc(100% + 6px);
+  transform: translateY(-3px);
+}
+.inst-ledger > .inst-ledger-row:first-child .tip-left[data-tip]:hover::after,
+.inst-ledger > .inst-ledger-row:first-child .tip-right[data-tip]:hover::after {
+  transform: translateY(0);
+}
 .inst-ledger-row:hover {
   background: var(--surface-raised);
 }

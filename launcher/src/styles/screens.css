@@ -7547,10 +7547,14 @@
   transform: translateY(-2px);
 }
 
-.create-hero-card--accent:hover,
-.create-hero-card--info:hover,
+.create-hero-card--accent:hover {
+  border-color: color-mix(in srgb, var(--accent) 62%, var(--border-strong));
+}
+.create-hero-card--info:hover {
+  border-color: color-mix(in srgb, var(--info) 62%, var(--border-strong));
+}
 .create-hero-card--warn:hover {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border-strong));
+  border-color: color-mix(in srgb, var(--warn) 62%, var(--border-strong));
 }
 
 .create-hero-card-top {
@@ -7576,9 +7580,21 @@
   height: 21px;
 }
 
-.create-hero-icon--accent,
-.create-hero-icon--info,
-.create-hero-icon--warn { color: var(--accent); }
+.create-hero-icon--accent {
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 32%, transparent);
+  color: var(--accent);
+}
+.create-hero-icon--info {
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 32%, transparent);
+  color: var(--info);
+}
+.create-hero-icon--warn {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 32%, transparent);
+  color: var(--warn);
+}
 
 .create-hero-badge {
   font-size: 10px;
@@ -7593,12 +7609,20 @@
   text-transform: uppercase;
 }
 
-.create-hero-badge--accent,
-.create-hero-badge--info,
-.create-hero-badge--warn {
+.create-hero-badge--accent {
   background: var(--accent-soft);
   border-color: color-mix(in srgb, var(--accent) 35%, transparent);
   color: var(--accent);
+}
+.create-hero-badge--info {
+  background: var(--info-soft);
+  border-color: color-mix(in srgb, var(--info) 35%, transparent);
+  color: var(--info);
+}
+.create-hero-badge--warn {
+  background: var(--warn-soft);
+  border-color: color-mix(in srgb, var(--warn) 35%, transparent);
+  color: var(--warn);
 }
 
 .create-hero-card-body {
@@ -7704,7 +7728,7 @@
   box-shadow: var(--btn-depth-primary-pressed);
 }
 
-/* Modpack & Import use crisp neutral keycaps that elevate to accent on card hover */
+/* Modpack (cobalt) & Import (amber) start as crisp neutral keycaps and elevate on card/button hover */
 .create-hero-btn--info,
 .create-hero-btn--warn {
   background: var(--key-bg);
@@ -7712,11 +7736,27 @@
   border-color: var(--key-border);
   box-shadow: var(--btn-depth-neutral);
 }
-.create-hero-btn--info:hover,
-.create-hero-btn--warn:hover {
-  background: var(--key-bg-hover);
-  border-color: var(--border-strong);
-  box-shadow: var(--btn-depth-neutral-pressed);
+.create-hero-card--info:hover .create-hero-btn--info {
+  background: var(--info);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.22);
+  box-shadow: 0 3px 0 #2556a2, inset 0 1px 0 rgba(255, 255, 255, 0.28);
+}
+.create-hero-card--info:hover .create-hero-btn--info:hover {
+  filter: brightness(1.06);
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 #2556a2, inset 0 1px 0 rgba(255, 255, 255, 0.34);
+}
+.create-hero-card--warn:hover .create-hero-btn--warn {
+  background: var(--warn);
+  color: #141007;
+  border-color: rgba(255, 255, 255, 0.24);
+  box-shadow: 0 3px 0 #8f6920, inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.create-hero-card--warn:hover .create-hero-btn--warn:hover {
+  filter: brightness(1.06);
+  transform: translateY(1px);
+  box-shadow: 0 2px 0 #8f6920, inset 0 1px 0 rgba(255, 255, 255, 0.36);
 }
 
 /* Subtle Isolation Footer Hint */

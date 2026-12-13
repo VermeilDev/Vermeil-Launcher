@@ -148,6 +148,8 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   .log-toolbar,
   .dl-ledger,
   .dl-row,
+  .inst-ledger-row,
+  .inst-ledger-acts,
   .setup-workbench,
   .setup-band,
   .setup-summary-card,
