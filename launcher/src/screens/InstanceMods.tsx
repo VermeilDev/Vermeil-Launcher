@@ -3,7 +3,7 @@
 
 import { Component, createSignal, createEffect, createMemo, createResource, untrack, on, For, Show, onMount, onCleanup } from "solid-js";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId, runningInstanceId } from "../App";
+import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, trackDownload, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId, runningInstanceId } from "../App";
 import { reportDependencyIssues, DependencyIssue } from "../components/DependencyIssuesModal";
 import { contentVersion } from "../lib/contentVersion";
 import { loaderLabel, loaderBadgeClass, loaderBannerColor } from "../lib/loader";
@@ -694,8 +694,21 @@ const InstanceMods: Component = () => {
     const target = companionUpdate();
     if (!inst || !target || companionUpdating()) return;
     setCompanionUpdating(true);
+    const dlId = trackDownload("Vermeil Companion Mod", "mod", {
+      iconUrl: "/logo.png",
+      loader: inst.loader.type,
+      gameVersion: inst.game_version,
+      author: "Vermeil",
+      versionNumber: target.version,
+    });
     try {
       const ver = await reinstallInstanceCompanion(inst.id, target.file);
+      completeDownload(dlId, "Vermeil Companion Mod", ver, {
+        iconUrl: "/logo.png",
+        loader: inst.loader.type,
+        gameVersion: inst.game_version,
+        author: "Vermeil",
+      });
       await refetchInstances();
       await refetchDetail();
       await refreshCompanionBuilds(false);
@@ -708,9 +721,11 @@ const InstanceMods: Component = () => {
         });
       }
     } catch (e) {
+      const msg = typeof e === "string" ? e : (e as Error).message ?? "Unknown error";
+      failDownload(dlId, msg);
       showToast({
         title: "Companion update failed",
-        message: typeof e === "string" ? e : (e as Error).message ?? "Unknown error",
+        message: msg,
         type: "error",
       });
     } finally {
@@ -1705,6 +1720,11 @@ const InstanceMods: Component = () => {
             const depTitles: string[] = result.dep_titles ?? [];
             const depIssues: DependencyIssue[] = result.issues ?? [];
             const vnum: string | undefined = result.mod_entry?.version_number ?? undefined;
+            const metaUpdates = {
+              iconUrl: result.mod_entry?.icon_url || mod.icon_url || undefined,
+              author: result.mod_entry?.author || mod.author || undefined,
+              category: result.mod_entry?.category || cat,
+            };
             if (depsInstalled > 0) {
               // Show up to 3 dep titles inline; fall back to count for the rest.
               const preview = depTitles.slice(0, 3).join(", ");
@@ -1712,9 +1732,9 @@ const InstanceMods: Component = () => {
               const message = depTitles.length > 0
                 ? `${mod.title} with ${preview}${more}`
                 : `${mod.title} (+${depsInstalled} dep${depsInstalled === 1 ? "" : "s"})`;
-              completeDownload(dlId, message, vnum);
+              completeDownload(dlId, message, vnum, metaUpdates);
             } else {
-              completeDownload(dlId, undefined, vnum);
+              completeDownload(dlId, undefined, vnum, metaUpdates);
             }
             // Show structured per-dep modal for missing/incompatible/failed deps.
             if (depIssues.length > 0) {
@@ -1827,20 +1847,29 @@ const InstanceMods: Component = () => {
     setSelectedItems(map);
   };
 
-  /// Apply an available update for a single Modrinth-sourced mod. Reuses the
-  /// install-flow's structured error envelope so any compatibility issues
-  /// during the dependency walk are surfaced through the existing modal.
+  /// Apply an available update for a Modrinth- or CurseForge-sourced entry.
+  /// Reuses the install-flow's structured error envelope so any compatibility
+  /// issues during the dependency walk are surfaced through the existing modal.
   const handleUpdateMod = (projectId: string, modTitle: string) => {
     const inst = instance();
     if (!inst) return;
+    const existing = instanceMods().find((m: any) => m.project_id === projectId);
+    const pendingUpdate = modUpdates().get(projectId);
+    const cat = existing ? resolveItemCategory(existing, inst.loader.type) : "mod";
+    const initialIcon: string | undefined = existing?.icon_url || undefined;
+    const initialAuthor: string | undefined = existing?.author || undefined;
+    const initialVersion: string | undefined = pendingUpdate?.latest_version_number || undefined;
     enqueueInstallTask({
       title: modTitle,
       projectId,
-      category: "mod",
+      category: cat,
       instanceId: inst.id,
       meta: {
+        iconUrl: initialIcon,
         loader: inst.loader.type,
         gameVersion: inst.game_version,
+        author: initialAuthor,
+        versionNumber: initialVersion,
       },
       execute: async (dlId: string) => {
         const resultJson = await applyModUpdate(inst.id, projectId);
@@ -1850,18 +1879,35 @@ const InstanceMods: Component = () => {
           next.delete(projectId);
           return next;
         });
+        let updatedVersion = initialVersion;
+        let updatedIcon = initialIcon;
+        let updatedAuthor = initialAuthor;
+        let updatedCategory = cat;
+        let resolvedTitle = modTitle;
         try {
           const result = JSON.parse(resultJson);
+          const entry = result.mod_entry;
+          if (entry) {
+            if (entry.version_number) updatedVersion = entry.version_number;
+            if (entry.icon_url) updatedIcon = entry.icon_url;
+            if (entry.author) updatedAuthor = entry.author;
+            if (entry.category) updatedCategory = entry.category;
+            if (entry.title) resolvedTitle = entry.title;
+          }
           const issues: DependencyIssue[] = result.issues ?? [];
           if (issues.length > 0) {
-            reportDependencyIssues(modTitle, issues);
+            reportDependencyIssues(resolvedTitle, issues);
           }
         } catch {
           // Older command shape — ignore.
         }
         await refetchInstances();
         await refetchDetail();
-        completeDownload(dlId, modTitle);
+        completeDownload(dlId, resolvedTitle, updatedVersion, {
+          iconUrl: updatedIcon,
+          author: updatedAuthor,
+          category: updatedCategory,
+        });
         // Re-check in case the update introduced new mods that themselves have
         // pending updates (rare but possible with deep dep trees).
         refreshUpdates();
@@ -1907,8 +1953,10 @@ const InstanceMods: Component = () => {
       category: cat,
       instanceId: inst.id,
       meta: {
+        iconUrl: mod.icon_url || undefined,
         loader: inst.loader.type,
         gameVersion: inst.game_version,
+        author: mod.author || undefined,
       },
       execute: async (dlId: string) => {
         try {
@@ -1919,7 +1967,11 @@ const InstanceMods: Component = () => {
             const result = JSON.parse(resultJson);
             const depIssues: DependencyIssue[] = result.issues ?? [];
             const vnum: string | undefined = result.mod_entry?.version_number ?? undefined;
-            completeDownload(dlId, undefined, vnum);
+            completeDownload(dlId, result.mod_entry?.title || undefined, vnum, {
+              iconUrl: result.mod_entry?.icon_url || mod.icon_url || undefined,
+              author: result.mod_entry?.author || mod.author || undefined,
+              category: result.mod_entry?.category || cat,
+            });
             if (depIssues.length > 0) {
               reportDependencyIssues(modTitle, depIssues);
             }
@@ -1982,7 +2034,11 @@ const InstanceMods: Component = () => {
               const result = JSON.parse(resultJson);
               const depIssues: DependencyIssue[] = result.issues ?? [];
               aggregateIssues.push(...depIssues);
-              completeDownload(dlId, undefined, result.mod_entry?.version_number ?? undefined);
+              completeDownload(dlId, undefined, result.mod_entry?.version_number ?? undefined, {
+                iconUrl: result.mod_entry?.icon_url || mod.icon_url || undefined,
+                author: result.mod_entry?.author || mod.author || undefined,
+                category: result.mod_entry?.category || category,
+              });
             } catch {
               // resultJson might not be valid JSON for older command shapes — ignore
               completeDownload(dlId);

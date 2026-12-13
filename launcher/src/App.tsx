@@ -354,6 +354,7 @@ export function completeDownload(
     gameVersion?: string;
     author?: string | null;
     instanceId?: string;
+    category?: string;
   },
 ) {
   let alreadyFinalized = false;
@@ -370,6 +371,7 @@ export function completeDownload(
           status: "completed" as const,
           timestamp: Date.now(),
           name: nameOverride || d.name,
+          category: metaUpdates?.category ?? d.category,
           versionNumber: versionNumber ?? d.versionNumber,
           iconUrl: metaUpdates?.iconUrl !== undefined ? (metaUpdates.iconUrl ?? undefined) : d.iconUrl,
           loader: metaUpdates?.loader ?? d.loader,

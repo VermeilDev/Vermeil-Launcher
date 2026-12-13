@@ -415,6 +415,22 @@ async fn install_one(
         // identical version and for a pin we must not move.
         Some(pos) => {
             let previous = instance.mods[pos].clone();
+            // Preserve existing metadata if the upstream lookup omitted a field.
+            if mod_entry.title.is_none() {
+                mod_entry.title = previous.title.clone();
+            }
+            if mod_entry.icon_url.is_none() {
+                mod_entry.icon_url = previous.icon_url.clone();
+            }
+            if mod_entry.local_icon_path.is_none() {
+                mod_entry.local_icon_path = previous.local_icon_path.clone();
+            }
+            if mod_entry.author.is_none() {
+                mod_entry.author = previous.author.clone();
+            }
+            if mod_entry.description.is_none() {
+                mod_entry.description = previous.description.clone();
+            }
             // Carry the user's enable/disable choice across the swap, honoring
             // the `.disabled` filename convention.
             if !previous.enabled {

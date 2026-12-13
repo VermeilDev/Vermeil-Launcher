@@ -17,7 +17,7 @@ import {
 } from "../ipc/commands";
 import { formatDate, formatDownloads, formatSize, formatVersionRange } from "../lib/format";
 import { resolveAssetUrl } from "../lib/assets";
-import { showToast } from "../App";
+import { showToast, trackDownload, completeDownload, failDownload } from "../App";
 import { isFavorite, toggleFavoriteItem } from "../services/favorites";
 import TactileSwitch from "./TactileSwitch";
 import {
@@ -515,9 +515,23 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
     const file = selectedCompanionFile();
     if (!file || companionBusy() || !props.instanceId) return;
     setCompanionBusy(true);
+    const chosen = selectedCompBuild();
+    const dlId = trackDownload("Vermeil Companion Mod", "mod", {
+      iconUrl: "/logo.png",
+      loader: props.loader,
+      gameVersion: props.gameVersion,
+      author: "Vermeil",
+      versionNumber: chosen?.version,
+    });
     try {
-      const wasActive = Boolean(selectedCompBuild()?.is_active);
+      const wasActive = Boolean(chosen?.is_active);
       const installedVer = await reinstallInstanceCompanion(props.instanceId, file);
+      completeDownload(dlId, "Vermeil Companion Mod", installedVer, {
+        iconUrl: "/logo.png",
+        loader: props.loader,
+        gameVersion: props.gameVersion,
+        author: "Vermeil",
+      });
       await props.onCompanionChanged?.();
       const refreshed = await getInstanceCompanionBuilds(props.instanceId);
       setCompanionBuilds(refreshed);
@@ -527,6 +541,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
         type: "success",
       });
     } catch (e) {
+      failDownload(dlId, String(e));
       showToast({ title: "Install failed", message: String(e), type: "error" });
     } finally {
       setCompanionBusy(false);

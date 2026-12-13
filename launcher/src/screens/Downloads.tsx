@@ -75,12 +75,12 @@ const FILTER_CATEGORIES = [
 ] as const;
 
 function resolveEntryInstance(dl: DownloadEntry) {
+  if (dl.category !== "modpack" && dl.category !== "instance") return undefined;
   const instList = instances() ?? [];
   if (dl.instanceId) {
     const found = instList.find((i) => i.id === dl.instanceId);
     if (found) return found;
   }
-  if (dl.category !== "modpack" && dl.category !== "instance") return undefined;
   const dlNorm = dl.name.toLowerCase().replace(/[^a-z0-9]/g, "");
   if (dlNorm.length === 0) return undefined;
   return instList.find((i) => {

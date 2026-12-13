@@ -24,7 +24,8 @@ export function resolveAssetUrl(urlOrPath?: string | null): string | undefined {
     trimmed.startsWith("http://") ||
     trimmed.startsWith("https://") ||
     trimmed.startsWith("asset:") ||
-    trimmed.startsWith("https://asset.localhost")
+    trimmed.startsWith("https://asset.localhost") ||
+    trimmed === "/logo.png"
   ) {
     return trimmed;
   }

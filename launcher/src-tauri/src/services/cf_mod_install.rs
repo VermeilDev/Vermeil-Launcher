@@ -485,6 +485,22 @@ async fn install_cf_one(
     match instance.mods.iter().position(|m| m.project_id == mod_id) {
         Some(pos) => {
             let previous = instance.mods[pos].clone();
+            // Preserve existing metadata if the upstream lookup omitted a field.
+            if mod_entry.title.is_none() {
+                mod_entry.title = previous.title.clone();
+            }
+            if mod_entry.icon_url.is_none() {
+                mod_entry.icon_url = previous.icon_url.clone();
+            }
+            if mod_entry.local_icon_path.is_none() {
+                mod_entry.local_icon_path = previous.local_icon_path.clone();
+            }
+            if mod_entry.author.is_none() {
+                mod_entry.author = previous.author.clone();
+            }
+            if mod_entry.description.is_none() {
+                mod_entry.description = previous.description.clone();
+            }
             if !previous.enabled {
                 let active = target_dir.join(&mod_entry.filename);
                 let disabled_name = format!("{}.disabled", mod_entry.filename);
