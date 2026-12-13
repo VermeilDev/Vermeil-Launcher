@@ -142,7 +142,7 @@
   border: 1px solid var(--border-strong);
   border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
   border-radius: var(--radius-sm);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), var(--btn-depth);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.50), var(--btn-depth);
   overflow: hidden;
   animation: toast-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   transition: border-color 0.2s ease;
@@ -366,7 +366,7 @@
   border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.6), var(--btn-depth);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.50), var(--btn-depth);
   z-index: 60;
   animation: fadeIn .15s ease;
 }
@@ -621,7 +621,7 @@
   border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
   border-radius: var(--radius-md);
   padding: var(--space-3) var(--space-4);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.7), var(--btn-depth);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.54), var(--btn-depth);
   z-index: 120;
   animation: update-banner-in 0.2s cubic-bezier(0.16, 1, 0.3, 1);
 }

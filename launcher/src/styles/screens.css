@@ -2056,13 +2056,13 @@
   border-color: transparent;
   outline-color: color-mix(in srgb, var(--sw-stripe) 68%, var(--surface-raised));
   transform: translateY(-2px);
-  box-shadow: 0 10px 24px rgba(0, 0, 0, 0.42);
+  box-shadow: 0 5px 12px rgba(0, 0, 0, 0.40);
 }
 .sw-tile.selected {
   background: color-mix(in srgb, var(--accent) 10%, var(--surface-panel));
   border-color: transparent;
   outline-color: var(--accent);
-  box-shadow: 0 8px 24px color-mix(in srgb, var(--accent) 14%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 16%, transparent);
 }
 
 /* Flush-left full-height square artwork bay (crisp at 104px, no upscaled blur) */
@@ -6328,8 +6328,7 @@
   background: var(--surface-raised);
   transform: translateY(-2px);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.45),
-    0 0 16px var(--accent-glow),
+    0 6px 12px rgba(0, 0, 0, 0.44),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -7255,7 +7254,7 @@
   background: var(--surface-panel);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-md);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.65), 0 0 0 1px var(--border);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.54), 0 0 0 1px var(--border);
 }
 /* Preset palette — two rows of eight, sized so the grid matches the popover's
    content width exactly. One click is the fast path for a solid cape; the
@@ -8350,7 +8349,7 @@
   max-width: 90%;
   max-height: 90%;
   object-fit: contain;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.52);
   z-index: 1;
 }
 

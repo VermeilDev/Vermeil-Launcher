@@ -78,8 +78,8 @@
   background: linear-gradient(145deg, color-mix(in srgb, var(--surface-raised) 92%, var(--accent) 8%), var(--surface-sunken));
   border: 1px solid color-mix(in srgb, var(--accent) 85%, transparent);
   box-shadow:
-    inset 0 0 22px color-mix(in srgb, var(--accent) 32%, transparent),
-    0 0 18px color-mix(in srgb, var(--accent) 20%, transparent);
+    inset 0 0 14px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 0 10px color-mix(in srgb, var(--accent) 18%, transparent);
   backface-visibility: visible;
 }
 .splash-core-face.front  { transform: rotateY(0deg)   translateZ(43px); }

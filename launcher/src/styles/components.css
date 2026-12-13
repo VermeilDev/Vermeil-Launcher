@@ -183,8 +183,7 @@
   background: var(--surface-raised);
   transform: translateY(-2px);
   box-shadow:
-    0 8px 24px rgba(0, 0, 0, 0.45),
-    0 0 16px var(--accent-glow),
+    0 6px 12px rgba(0, 0, 0, 0.44),
     inset 0 1px 0 rgba(255, 255, 255, 0.08);
 }
 
@@ -1444,7 +1443,7 @@
 .lightbox-box {
   background: var(--surface-panel);
   border: 1px solid var(--border-strong);
-  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.8);
+  box-shadow: 0 10px 20px rgba(0, 0, 0, 0.65);
   max-width: 900px;
   width: 100%;
   overflow: hidden;
@@ -1637,14 +1636,14 @@
   border-radius: 8px;
   box-shadow:
     0 4px 0 var(--accent-shelf),
-    0 10px 26px color-mix(in srgb, var(--accent) 26%, transparent),
+    0 6px 14px color-mix(in srgb, var(--accent) 24%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.30);
 }
 .btn--hero:hover:not(:disabled) {
   transform: translateY(1px);
   box-shadow:
     0 3px 0 var(--accent-shelf),
-    0 8px 22px color-mix(in srgb, var(--accent) 30%, transparent),
+    0 4px 12px color-mix(in srgb, var(--accent) 28%, transparent),
     inset 0 1px 0 rgba(255, 255, 255, 0.34);
 }
 .btn--hero:active:not(:disabled) {
@@ -2116,7 +2115,7 @@
 }
 .card--mod:hover {
   border-color: var(--accent);
-  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.45), 0 8px 24px rgba(0, 0, 0, 0.55);
+  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.45), 0 6px 14px rgba(0, 0, 0, 0.48);
   transform: translateY(-2px);
 }
 .card--mod:active {
@@ -4854,7 +4853,7 @@ select.field-input[size] { appearance: none; }
   border-radius: var(--radius-md);
   max-height: 210px;
   overflow-y: auto;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.65), 0 0 0 1px var(--border);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.54), 0 0 0 1px var(--border);
 }
 /* Upward variant — for dropdowns near the bottom of their container, so the
    options panel rises above the trigger instead of overflowing downward. */
@@ -6243,7 +6242,7 @@ select.field-input[size] { appearance: none; }
   background: var(--surface-panel);
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: 0 6px 14px rgba(0, 0, 0, 0.44);
   z-index: 1000;
   padding: 4px;
   display: flex;
@@ -8788,7 +8787,7 @@ select.field-input[size] { appearance: none; }
   padding: 44px 32px 36px;
   max-width: 660px;
   margin: 20px auto 40px;
-  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.45), 0 8px 32px rgba(0, 0, 0, 0.5);
+  box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.45), 0 6px 14px rgba(0, 0, 0, 0.46);
   animation: vanilla-card-in 0.3s cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
