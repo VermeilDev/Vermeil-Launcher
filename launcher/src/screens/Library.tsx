@@ -51,12 +51,13 @@ import {
   IconPin,
   IconCamera,
   IconHardDrive,
+  IconClock,
 } from "../components/Icons";
 import Dropdown from "../components/Dropdown";
 import SelectionDock from "../components/SelectionDock";
 import { loaderBadgeClass, loaderLabel } from "../lib/loader";
 import { resolveAssetUrl } from "../lib/assets";
-import { formatMemoryGb, formatSize } from "../lib/format";
+import { formatMemoryGb, formatPlaytime, formatSize } from "../lib/format";
 
 /** Library sort modes. Persisted in localStorage so the choice sticks between
  *  sessions (a pure view preference — kept out of the launcher settings file to
@@ -97,16 +98,6 @@ function timeAgo(dateStr: string | null): string {
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d ago`;
   return `${Math.floor(days / 7)}w ago`;
-}
-
-function formatPlaytime(seconds: number): string {
-  if (!seconds || seconds <= 0) return "0m";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  return `${minutes}m`;
 }
 
 const Library: Component = () => {
@@ -486,6 +477,12 @@ const Library: Component = () => {
             </div>
             <div class="cart-tags">
               <span class="badge badge--ram">{formatMemoryGb(inst.java?.memory_max_mb)}</span>
+              <Show when={(inst.total_play_seconds || 0) > 0}>
+                <span class="badge badge--playtime tip-left" data-tip="Instance playtime">
+                  <IconClock />
+                  {formatPlaytime(inst.total_play_seconds)}
+                </span>
+              </Show>
               <Show when={inst.source_project_id && inst.source_version}>
                 <span class="badge badge--vnum">{inst.source_version}</span>
               </Show>
@@ -592,7 +589,9 @@ const Library: Component = () => {
                   {pinnedList().length} pinned
                 </span>
                 <span>·</span>
-                <span>{formatPlaytime(totalPlaySeconds())} played</span>
+                <span class="tip-below" data-tip="Combined playtime across installed instances">
+                  {formatPlaytime(totalPlaySeconds())} played
+                </span>
               </div>
             </Show>
           </div>

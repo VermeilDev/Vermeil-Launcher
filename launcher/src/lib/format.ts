@@ -58,3 +58,13 @@ export function formatDate(iso: string | null | undefined): string {
   if (Number.isNaN(d.getTime())) return "";
   return d.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
 }
+
+/** Format playtime seconds into compact hours/minutes (e.g. "14h 25m", "< 1m", "0m"). */
+export function formatPlaytime(seconds: number | null | undefined): string {
+  if (!seconds || seconds <= 0) return "0m";
+  if (seconds < 60) return "< 1m";
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor((seconds % 3600) / 60);
+  if (hours > 0) return `${hours}h ${minutes}m`;
+  return `${minutes}m`;
+}

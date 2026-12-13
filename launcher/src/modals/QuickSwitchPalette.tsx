@@ -24,6 +24,7 @@ import {
 } from "../App";
 import { InstanceSummary, launchInstance, stopInstance } from "../ipc/commands";
 import { resolveAssetUrl } from "../lib/assets";
+import { formatPlaytime } from "../lib/format";
 import { loaderLabel } from "../lib/loader";
 import {
   IconDownload,
@@ -288,6 +289,10 @@ const QuickSwitchPalette: Component = () => {
             <Show when={inst.mod_count > 0}>
               <span class="qs-sep">·</span>
               <span>{inst.mod_count} {inst.mod_count === 1 ? "mod" : "mods"}</span>
+            </Show>
+            <Show when={(inst.total_play_seconds || 0) > 0}>
+              <span class="qs-sep">·</span>
+              <span>{formatPlaytime(inst.total_play_seconds)}</span>
             </Show>
           </div>
         </div>

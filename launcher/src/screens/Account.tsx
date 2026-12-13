@@ -45,6 +45,7 @@ import {
   IconMicrosoft,
 } from "../components/Icons";
 import type { MinecraftProfile } from "../ipc/commands";
+import { formatPlaytime } from "../lib/format";
 
 /**
  * Cache of skin data URLs per account ID, keyed by Microsoft account UUID.
@@ -59,15 +60,6 @@ export function invalidateAccountSkin(accountId: string) {
     delete next[accountId];
     return next;
   });
-}
-
-function formatPlaytime(seconds: number): string {
-  if (!seconds || seconds <= 0) return "0m";
-  if (seconds < 60) return "< 1m";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
 }
 
 const Account: Component = () => {

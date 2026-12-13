@@ -34,6 +34,7 @@ import {
   ServerPingInfo,
 } from "../ipc/commands";
 import { loaderBadgeClass, loaderLabel } from "../lib/loader";
+import { formatPlaytime } from "../lib/format";
 import {
   IconPlay,
   IconGlobe,
@@ -62,16 +63,6 @@ function relativePlayed(iso: string | null | undefined): string | null {
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   return `${yyyy}-${mm}-${dd}`;
-}
-
-/** Format total playtime seconds into compact hours/minutes (e.g. "14h 25m", "< 1m", "0m"). */
-function formatPlaytime(seconds: number): string {
-  if (!seconds || seconds <= 0) return "0m";
-  if (seconds < 60) return "< 1m";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) return `${hours}h ${minutes}m`;
-  return `${minutes}m`;
 }
 
 /** Loader-tinted icon-tile background class. */

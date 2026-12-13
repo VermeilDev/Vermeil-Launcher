@@ -10,7 +10,7 @@ import { loaderLabel, loaderBadgeClass, loaderBannerColor } from "../lib/loader"
 import Dropdown, { DropdownOption } from "../components/Dropdown";
 import ModInspector, { InspectedContent } from "../components/ModInspector";
 import ChangeLoaderModal, { openChangeLoaderModal } from "../modals/ChangeLoaderModal";
-import { formatDownloads, formatSize, formatDate } from "../lib/format";
+import { formatDownloads, formatSize, formatDate, formatPlaytime } from "../lib/format";
 import { searchMods, installModToInstance, installCfModToInstance, listInstanceFiles, listInstanceWorlds, openInstanceFolder, deleteInstance, renameInstance, updateInstanceOptions, toggleModInInstance, removeModFromInstance, removeModsFromInstance, checkModUpdates, applyModUpdate, ModUpdate, CompanionBuild, getInstanceCompanionBuilds, reinstallInstanceCompanion, cloneInstance, getSettings, setInstanceIcon, clearInstanceIcon, searchCurseforge, getPresetJvmArgs, getKnownPresetArgs, getSystemMemory, getEffectiveMemory, EffectiveMemory, ModHit, FileEntry, WorldEntry, closeLogsWindow, syncInstanceMods, setInstanceCompanionEnabled, getInstance, exportShareCode, getModVersions, getCfModFiles, launchInstance, stopInstance, getGameVersions } from "../ipc/commands";
 import { IconArrowLeft, IconArrowRight, IconBolt, IconClock, IconGlobe, IconTrash, IconTrash2, IconArrowUp, IconArrowDown, IconSearch, IconModrinth, IconCurseForge, IconSettings, IconCube, IconWand, IconShirt, IconX, IconCheck, IconAlertTriangle, IconFolderOpen, IconLayers, IconImage, IconDownload, IconHeart, IconShare2, IconPin, IconPackage, IconPlay, IconPlus, IconFileText, IconCpu, IconCoffee, IconSliders, IconChevronRight, IconRefresh, IconReload, IconShuffle } from "../components/Icons";
 import SelectionDock from "../components/SelectionDock";
@@ -171,17 +171,6 @@ function checkModCompatibility(
   }
 
   return true;
-}
-
-function formatPlaytime(seconds: number): string {
-  if (!seconds || seconds <= 0) return "0m";
-  if (seconds < 60) return "< 1m";
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (hours > 0) {
-    return `${hours}h ${minutes}m`;
-  }
-  return `${minutes}m`;
 }
 
 function formatLastPlayed(iso: string | null | undefined): string {
@@ -2031,7 +2020,7 @@ const InstanceMods: Component = () => {
   const installedActiveCount = (): number => {
     const mods = instanceMods();
     const f = installedFilter();
-    if (f === "updates") return modUpdates().size;
+    if (f === "updates") return totalUpdateCount();
     return f === "all" ? mods.length : mods.filter((m: any) => resolveItemCategory(m, instance()?.loader?.type) === f).length;
   };
 
@@ -2346,6 +2335,19 @@ const InstanceMods: Component = () => {
               ? `${loaderLabel(instance()!.loader.type)} ${instance()?.game_version}`
               : `Vanilla ${instance()?.game_version}`}
           </span>
+          <Show when={(instance()?.total_play_seconds ?? 0) > 0}>
+            <span
+              class="inst-top-pill inst-top-pill--playtime tip-below"
+              data-tip={
+                instance()?.last_played
+                  ? `Playtime · Last played ${formatLastPlayed(instance()?.last_played)}`
+                  : "Total playtime on this instance"
+              }
+            >
+              <IconClock />
+              <span>{formatPlaytime(instance()!.total_play_seconds)}</span>
+            </span>
+          </Show>
           <Show when={(instance()?.source_platforms || []).length > 0}>
             <Show
               when={instance()?.source_platforms[0] === "curseforge"}
@@ -2665,6 +2667,9 @@ const InstanceMods: Component = () => {
                     <span class="setting-name">Installation directory</span>
                     <span class="setting-desc">
                       Minecraft {instance()?.game_version} · {instance()?.mod_count || 0} {(instance()?.mod_count || 0) === 1 ? "mod" : "mods"} installed
+                      <Show when={(instance()?.total_play_seconds ?? 0) > 0}>
+                        {` · ${formatPlaytime(instance()!.total_play_seconds)} played`}
+                      </Show>
                     </span>
                   </div>
                   <div class="setting-control">
@@ -3106,7 +3111,7 @@ const InstanceMods: Component = () => {
                   />
                   <button
                     class="btn inst-panel-btn inst-action-btn"
-                    disabled={checkingUpdates() || ((instance()?.mod_count ?? 0) === 0 && !showCompanion())}
+                    disabled={checkingUpdates() || ((instance()?.mod_count ?? 0) === 0 && !instance()?.ingame_cape_supported)}
                     onClick={() => refreshUpdates(true)}
                   >
                     <span class={checkingUpdates() ? "spin-icon" : ""}>
@@ -3262,7 +3267,7 @@ const InstanceMods: Component = () => {
 
           {/* ═══ INSTALLED CONTENT TAB ═══ */}
           <Show when={contentTab() === "installed"}>
-          <Show when={!showCompanion() && (instance()?.mod_count || 0) === 0}>
+          <Show when={!showCompanion() && (instance()?.mod_count || 0) === 0 && !installedSearch().trim()}>
             <div class="browse-status-pane">
               <div class="browse-status-icon"><IconPackage /></div>
               <div class="browse-status-title">No content installed</div>
@@ -3278,7 +3283,7 @@ const InstanceMods: Component = () => {
               </button>
             </div>
           </Show>
-          <Show when={(instance()?.mod_count || 0) > 0 && totalInstalledCount() === 0}>
+          <Show when={totalInstalledCount() === 0 && ((instance()?.mod_count || 0) > 0 || installedSearch().trim().length > 0)}>
             <div class="browse-status-pane">
               <div class="browse-status-icon"><IconSearch /></div>
               <div class="browse-status-title">No matches found</div>
@@ -3371,7 +3376,7 @@ const InstanceMods: Component = () => {
                 </div>
               </div>
             </Show>
-            <Show when={showCompanion() && installedPage() === 1 && (instance()?.mod_count || 0) === 0}>
+            <Show when={showCompanion() && installedPage() === 1 && (instance()?.mod_count || 0) === 0 && !installedSearch().trim() && installedFilter() !== "updates"}>
               <div class="inst-ledger-empty-inline">
                 <div class="browse-status-icon"><IconPackage /></div>
                 <div class="browse-status-title">No additional content installed</div>

@@ -5366,6 +5366,15 @@ select.field-input[size] { appearance: none; }
   white-space: nowrap;
   flex-shrink: 0;
 }
+.inst-top-pill--playtime {
+  gap: 5px;
+}
+.inst-top-pill--playtime svg {
+  width: 11px;
+  height: 11px;
+  flex-shrink: 0;
+  opacity: 0.78;
+}
 
 .inst-top-nav {
   display: flex;
