@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, createSignal, createEffect, onCleanup } from "solid-js";
+import { Component, createSignal, createEffect, onMount, onCleanup } from "solid-js";
+import { initVoxelEmbers } from "../lib/embers";
 
 /**
- * Minimal boot splash — enlarged 3D obsidian cube centered dead-middle;
- * the circular loading ring fades in ~1.1s after the cube appears.
+ * Minimal boot splash — Obsidian Studio dot-matrix + subtle voxel embers
+ * with the 3D Obsidian Core Cube floating dead-center, then dissolving
+ * smoothly into Home.
  */
 interface SplashProps {
   /** Begin the dismissal countdown (set true once the window is shown). */
@@ -19,42 +21,52 @@ const REDUCE =
   window.matchMedia &&
   window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-const SPINNER_DELAY_MS = REDUCE ? 0 : 1100;
-const MIN_MS = REDUCE ? 200 : 2300;
+const MIN_MS = REDUCE ? 240 : 1700;
 const FADE_MS = 420;
 
 const Splash: Component<SplashProps> = (props) => {
-  const [showSpinner, setShowSpinner] = createSignal(REDUCE);
   const [done, setDone] = createSignal(false);
   let started = false;
+  let rootRef: HTMLDivElement | undefined;
+  let embersRef: HTMLCanvasElement | undefined;
+
+  onMount(() => {
+    if (REDUCE || !embersRef || !rootRef) return;
+    const destroy = initVoxelEmbers(embersRef, rootRef, {
+      count: 42,
+      vpX: 0.5,
+      vpY: 0.46,
+      floorOrigin: true,
+      repel: false,
+    });
+    onCleanup(destroy);
+  });
 
   createEffect(() => {
     if (!props.start || started) return;
     started = true;
 
-    const spinnerTimer = setTimeout(() => {
-      setShowSpinner(true);
-    }, SPINNER_DELAY_MS);
-
+    let removeTimer: ReturnType<typeof setTimeout> | undefined;
     const minTimer = setTimeout(() => {
       setDone(true);
-      const removeTimer = setTimeout(() => props.onDone(), FADE_MS + 60);
-      onCleanup(() => clearTimeout(removeTimer));
+      removeTimer = setTimeout(() => props.onDone(), FADE_MS + 60);
     }, MIN_MS);
 
     onCleanup(() => {
-      clearTimeout(spinnerTimer);
       clearTimeout(minTimer);
+      if (removeTimer) clearTimeout(removeTimer);
     });
   });
 
   return (
     <div
+      ref={rootRef}
       class={`splash ${done() ? "is-done" : ""}`}
       role="status"
       aria-label="Loading Vermeil"
     >
-      <div class="splash-inner">
+      <canvas ref={embersRef} class="splash-embers" aria-hidden="true" />
+      <div class="splash-center">
         <div class="splash-stage" aria-hidden="true">
           <div class="splash-float">
             <div class="splash-core-cube">
@@ -67,10 +79,6 @@ const Splash: Component<SplashProps> = (props) => {
             </div>
           </div>
         </div>
-        <span
-          class={`splash-spinner ${showSpinner() ? "is-visible" : ""}`}
-          aria-hidden="true"
-        />
       </div>
     </div>
   );

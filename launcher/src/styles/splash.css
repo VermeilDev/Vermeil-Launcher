@@ -2,9 +2,9 @@
  * SPDX-License-Identifier: GPL-3.0-or-later */
 
 /* =========================================================
-   splash.css — minimal boot splash: enlarged 3D obsidian
-   core cube centered dead-middle, followed by a delayed
-   circular loading spinner.
+   splash.css — Obsidian Studio boot splash: 24x24px dot grid
+   + subtle voxel embers with the 3D Obsidian Core Cube
+   floating dead-center.
    ========================================================= */
 
 .splash {
@@ -14,7 +14,9 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--surface-base);
+  background-color: var(--surface-base);
+  background-image: radial-gradient(rgba(255, 255, 255, 0.04) 1px, transparent 1px);
+  background-size: 24px 24px;
   opacity: 1;
   visibility: visible;
   overflow: hidden;
@@ -26,24 +28,38 @@
   transform: scale(1.03);
 }
 
-.splash-inner {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 38px;
-  animation: splashIn 0.55s var(--ease-out) both;
-}
-@keyframes splashIn {
-  from { opacity: 0; transform: scale(0.92); }
-  to   { opacity: 1; transform: scale(1); }
+.splash-embers {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 0;
+  pointer-events: none;
+  opacity: 0.56;
+  display: block;
 }
 
-/* Enlarged 3D Obsidian Core Cube */
+.splash-center {
+  position: relative;
+  z-index: 2;
+  width: 132px;
+  height: 132px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* Enlarged 3D Obsidian Core Cube dead-center */
 .splash-stage {
   position: relative;
   width: 132px;
   height: 132px;
   perspective: 860px;
+  animation: splashIn 0.5s var(--ease-out) both;
+}
+@keyframes splashIn {
+  from { opacity: 0; transform: scale(0.9); }
+  to   { opacity: 1; transform: scale(1); }
 }
 
 .splash-float {
@@ -95,31 +111,13 @@
   background: var(--surface-sunken);
 }
 
-/* Delayed circular loading spinner (fades in after cube settles) */
-.splash-spinner {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.10);
-  border-top-color: var(--accent);
-  opacity: 0;
-  transition: opacity 0.35s ease;
-  animation: splashSpin 0.8s linear infinite;
-}
-.splash-spinner.is-visible {
-  opacity: 1;
-}
-@keyframes splashSpin {
-  to { transform: rotate(360deg); }
-}
-
 @media (prefers-reduced-motion: reduce) {
-  .splash-inner,
+  .splash-stage,
   .splash-float,
   .splash-core-cube {
     animation: none !important;
   }
   .splash-core-cube { transform: rotateX(-24deg) rotateY(-32deg); }
-  .splash-spinner { opacity: 1; animation-duration: 1.6s; }
+  .splash-embers { display: none; }
   .splash { transition: opacity 0.25s ease; }
 }
