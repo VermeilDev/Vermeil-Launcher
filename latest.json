@@ -1,23 +1,23 @@
 {
-  "version": "0.1.0-alpha.22",
-  "notes": "## 0.1.0 (Alpha Build 22)\n\n### Added\n\n- Automatic Vermeil Companion Mod updates on launch, manual update checks and one-click upgrades inside Instance Content, a recent-update badge, and a built-in Changelog tab with release notes and build switching in the Mod Inspector\n- Individual per-instance playtime badges on Library cards, the Instance header and settings summary, and the Quick Switch palette (`Ctrl+P`)\n\n### Fixed\n\n- Preserved updated version numbers, icons, authors, and content categories in Downloads history when updating mods, shaders, resource packs, datapacks, and the Companion Mod\n- Flipped first-row ledger tooltips downward so favorite and update action tooltips never clip in Modpack Browser or Instance Content\n- Unified the empty-instance ledger when Vermeil Companion Mod is active and refined filter/search empty states\n- Restored distinct per-pillar colors on the Create or Import Instance screen",
-  "pub_date": "2026-12-13T20:24:34.467Z",
+  "version": "0.1.0-alpha.23",
+  "notes": "## 0.1.0 (Alpha Build 23)\n\n### Changed\n\n- Simplified the boot splash screen to the centered 3D obsidian cube over a matching dot-matrix and voxel ember backdrop, removing the extra loading spinner and shortening startup hold time",
+  "pub_date": "2026-12-14T21:54:53.828Z",
   "platforms": {
-    "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTk11cUNaY1k1Znh4UWpwYjhCQVhadDFoSUNSL1l3N0FEVVZjZ3ZGU1RSMlZZRm9zamdjeWFVMFVXYTNXZnVtQkRXc1hiMzBleGdLOFZiZ1dDTnNzR0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTkzNDUwCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yMl94NjQtc2V0dXAuZXhlCjdMQSt0bW90dGdhZlIrbDZaQ3pDaVdFWUNmMXFOY05tbVdna2p0dllFaGplRU8zQWxFcTZsSE1XRFYyV0FLemlIblZmNjdQNGtxbk9YNXgrcVNpWUF3PT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.22/Vermeil_0.1.0-alpha.22_x64-setup.exe"
-    },
-    "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTk11cUNaY1k1Znh4UWpwYjhCQVhadDFoSUNSL1l3N0FEVVZjZ3ZGU1RSMlZZRm9zamdjeWFVMFVXYTNXZnVtQkRXc1hiMzBleGdLOFZiZ1dDTnNzR0FBPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTkzNDUwCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yMl94NjQtc2V0dXAuZXhlCjdMQSt0bW90dGdhZlIrbDZaQ3pDaVdFWUNmMXFOY05tbVdna2p0dllFaGplRU8zQWxFcTZsSE1XRFYyV0FLemlIblZmNjdQNGtxbk9YNXgrcVNpWUF3PT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.22/Vermeil_0.1.0-alpha.22_x64-setup.exe"
-    },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhMVDdhWkROdjBSQmFxS2tZY0MyVHJYMmQrYzZWSXliQkVMVklGMFVyYVNtVVRhcDdCdGZ0cWVsWGp4Tk5abDVLc1RvdmVYbWdDZXRrWGxreGwvbEFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTkzNDY4CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yMl9hbWQ2NC5BcHBJbWFnZQo4OE0ycUtQSEpySG1jYnhXcVk2OS9lcDhiV2FBeXZ4S3VEa2NyYUI3d2gxV0lXZE1TaytLWUk3VThJc2JDVmZxb2w1K2FrcTB1eS95RWNNaEVRcExDUT09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.22/Vermeil_0.1.0-alpha.22_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTk5JcjA4cVlBVUd1TFZCdkRWbmhGWUllQUVSUThhdVdpUnY3VkRaU3BCUjBBOVBGdnJvakdFdStHVWR6Q25mTk55ZFNCTWhZNHp6ZGtMb2hWMFVUU3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg1MjQyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yM19hbWQ2NC5BcHBJbWFnZQorWjRub2xrZTU5Q2ZHOEtSNTNZTjVma1d5WXhZbjhFUWlXdThPUWRnMnZWd1VUQy9KOUxDdWU5c1F1cGVFUGUxbHNwcWNjUTExcXZaWStpL3F4RkFEZz09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.23/Vermeil_0.1.0-alpha.23_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhMVDdhWkROdjBSQmFxS2tZY0MyVHJYMmQrYzZWSXliQkVMVklGMFVyYVNtVVRhcDdCdGZ0cWVsWGp4Tk5abDVLc1RvdmVYbWdDZXRrWGxreGwvbEFNPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3MTkzNDY4CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yMl9hbWQ2NC5BcHBJbWFnZQo4OE0ycUtQSEpySG1jYnhXcVk2OS9lcDhiV2FBeXZ4S3VEa2NyYUI3d2gxV0lXZE1TaytLWUk3VThJc2JDVmZxb2w1K2FrcTB1eS95RWNNaEVRcExDUT09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.22/Vermeil_0.1.0-alpha.22_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTk5JcjA4cVlBVUd1TFZCdkRWbmhGWUllQUVSUThhdVdpUnY3VkRaU3BCUjBBOVBGdnJvakdFdStHVWR6Q25mTk55ZFNCTWhZNHp6ZGtMb2hWMFVUU3dzPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg1MjQyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yM19hbWQ2NC5BcHBJbWFnZQorWjRub2xrZTU5Q2ZHOEtSNTNZTjVma1d5WXhZbjhFUWlXdThPUWRnMnZWd1VUQy9KOUxDdWU5c1F1cGVFUGUxbHNwcWNjUTExcXZaWStpL3F4RkFEZz09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.23/Vermeil_0.1.0-alpha.23_amd64.AppImage"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkt2YmdUenY1Mk9qN09JenplblNJaTVVdkR4Mm1pb002NnJ2d0FaVWIrblRod2FqbTVyNHJrRU9PRkxXYk1qMTNxc1MwNzRFZkNkNGRBOTNscytRMmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg1MjkxCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yM194NjQtc2V0dXAuZXhlCnVCZE9QaGgrQ05UZHRPUEFUTEdTU3BIdjV1MGdaMldLWGxYU3dTRzJWT2QyK1dGbU1QUHV6bTVMS0NFemlWNTFpWTdRcndMa2U0NXhTa0krNUhiSkFRPT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.23/Vermeil_0.1.0-alpha.23_x64-setup.exe"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkt2YmdUenY1Mk9qN09JenplblNJaTVVdkR4Mm1pb002NnJ2d0FaVWIrblRod2FqbTVyNHJrRU9PRkxXYk1qMTNxc1MwNzRFZkNkNGRBOTNscytRMmc0PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3Mjg1MjkxCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yM194NjQtc2V0dXAuZXhlCnVCZE9QaGgrQ05UZHRPUEFUTEdTU3BIdjV1MGdaMldLWGxYU3dTRzJWT2QyK1dGbU1QUHV6bTVMS0NFemlWNTFpWTdRcndMa2U0NXhTa0krNUhiSkFRPT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.23/Vermeil_0.1.0-alpha.23_x64-setup.exe"
     }
   }
 }
