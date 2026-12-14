@@ -318,6 +318,21 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   background: var(--success-soft);
   color: var(--success);
 }
+.tb-status-tag--btn {
+  appearance: none;
+  border: 1px solid color-mix(in srgb, var(--success) 26%, transparent);
+  font-family: var(--font);
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease, filter 0.14s ease;
+}
+.tb-status-tag--btn:hover {
+  background: color-mix(in srgb, var(--success) 22%, transparent);
+  border-color: color-mix(in srgb, var(--success) 50%, transparent);
+  filter: brightness(1.08);
+}
+.tb-status-tag--btn:active {
+  filter: brightness(0.96);
+}
 .tb-dot {
   width: 5px;
   height: 5px;

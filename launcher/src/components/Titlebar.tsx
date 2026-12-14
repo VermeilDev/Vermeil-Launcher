@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, Show, createSignal, onMount, onCleanup } from "solid-js";
+import { Component, Show, createMemo, createSignal, onMount, onCleanup } from "solid-js";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import { getSettings, backupToGoogleCloud, getLastCloudBackupTime } from "../ipc/commands";
 import {
@@ -9,8 +9,14 @@ import {
   activeSkinUrl,
   activeScreen,
   setActiveScreen,
+  activeInstanceId,
+  setActiveInstanceId,
+  setInitialInstanceTab,
   activeDownloadCount,
   gameRunning,
+  runningInstanceId,
+  launchingInstanceId,
+  instances,
   cloudConnected,
   refetchCloudStatus,
   showToast,
@@ -130,6 +136,25 @@ const Titlebar: Component<{ title: string }> = (props) => {
     appWindow.toggleMaximize();
   };
 
+  const runningTargetId = createMemo(
+    () => runningInstanceId() || launchingInstanceId() || activeInstanceId()
+  );
+
+  const runningInstance = createMemo(() => {
+    const id = runningTargetId();
+    if (!id) return null;
+    return (instances() ?? []).find((i) => i.id === id) ?? null;
+  });
+
+  const handleOpenRunningInstance = (e: MouseEvent) => {
+    e.stopPropagation();
+    const id = runningTargetId();
+    if (!id) return;
+    setActiveInstanceId(id);
+    setInitialInstanceTab("content");
+    setActiveScreen("mods");
+  };
+
   return (
     <header class="titlebar" onMouseDown={() => appWindow.startDragging()}>
       <button
@@ -152,10 +177,17 @@ const Titlebar: Component<{ title: string }> = (props) => {
 
       <div class="titlebar-right">
         <Show when={gameRunning()}>
-          <span class="tb-status-tag tb-status-tag--ok">
+          <button
+            type="button"
+            class="tb-status-tag tb-status-tag--ok tb-status-tag--btn tip-below"
+            data-tip={runningInstance() ? `Open ${runningInstance()!.name}` : "Open running instance"}
+            aria-label={runningInstance() ? `Open running instance ${runningInstance()!.name}` : "Open running instance"}
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={handleOpenRunningInstance}
+          >
             <span class="tb-dot" />
-            Running
-          </span>
+            <span>Running</span>
+          </button>
         </Show>
 
         <button
