@@ -7672,11 +7672,16 @@ select.field-input[size] { appearance: none; }
 .mod-insp-cl-card {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 11px 12px;
+  gap: 0;
+  padding: 9px 11px;
   border-radius: var(--radius-sm);
   background: var(--surface-sunken);
   border: 1px solid var(--border);
+  transition: border-color 0.14s ease;
+}
+.mod-insp-cl-card.is-open {
+  gap: 8px;
+  padding: 10px 12px 12px;
 }
 .mod-insp-cl-card.is-active {
   border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
@@ -7686,8 +7691,33 @@ select.field-input[size] { appearance: none; }
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  padding-bottom: 7px;
+}
+.mod-insp-cl-head--toggle {
+  cursor: pointer;
+  user-select: none;
+}
+.mod-insp-cl-card.is-open .mod-insp-cl-head {
+  padding-bottom: 8px;
   border-bottom: 1px solid var(--border);
+}
+.mod-insp-cl-chev {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  color: var(--text-faint);
+  transform: rotate(-90deg);
+  transition: transform 0.16s var(--ease-out), color 0.14s ease;
+  flex-shrink: 0;
+}
+.mod-insp-cl-chev svg { width: 12px; height: 12px; }
+.mod-insp-cl-chev.is-open {
+  transform: rotate(0deg);
+  color: var(--text-muted);
+}
+.mod-insp-cl-head--toggle:hover .mod-insp-cl-chev {
+  color: var(--text);
 }
 .mod-insp-cl-ver-group {
   display: inline-flex;
@@ -7730,9 +7760,9 @@ select.field-input[size] { appearance: none; }
 .mod-insp-cl-body {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 6px;
   font-size: 11.5px;
-  line-height: 1.48;
+  line-height: 1.5;
   color: var(--text-muted);
 }
 .mod-insp-cl-h {
@@ -7742,7 +7772,10 @@ select.field-input[size] { appearance: none; }
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--accent-strong);
-  margin-top: 3px;
+  margin-top: 4px;
+}
+.mod-insp-cl-h:first-child {
+  margin-top: 0;
 }
 .mod-insp-cl-li {
   display: flex;
@@ -7773,10 +7806,9 @@ select.field-input[size] { appearance: none; }
 .comp-cl-code {
   font-family: var(--font-mono);
   font-size: 10.5px;
-  padding: 1px 4px;
-  border-radius: 4px;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border);
+  padding: 0 4px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.07);
   color: var(--text);
 }
 

@@ -500,6 +500,14 @@ pub async fn get_instance_companion_builds(
         .await
 }
 
+/// Query all published Vermeil companion releases for the Changelog tab regardless of MC version.
+#[tauri::command]
+pub async fn get_companion_releases(
+    force_refresh: Option<bool>,
+) -> Result<Vec<crate::services::companion_mod::CompanionRelease>, String> {
+    crate::services::companion_mod::get_all_releases(force_refresh.unwrap_or(false)).await
+}
+
 /// Reinstall or switch the Vermeil companion mod build on this instance.
 #[tauri::command]
 pub async fn reinstall_instance_companion(

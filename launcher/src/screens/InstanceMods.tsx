@@ -3362,7 +3362,7 @@ const InstanceMods: Component = () => {
                 </div>
                 <div class="inst-ledger-main">
                   <div class="inst-ledger-top">
-                    <span class="inst-ledger-name">Vermeil companion mod</span>
+                    <span class="inst-ledger-name">Vermeil Companion Mod</span>
                     <span class="inst-ledger-author">by Vermeil</span>
                     <span class="mod-card-pill">Managed</span>
                     <Show when={companionUpdate()}>

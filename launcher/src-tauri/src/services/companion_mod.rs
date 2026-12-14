@@ -149,7 +149,7 @@ fn now_epoch_secs() -> u64 {
 /// Duration during which a recently upgraded companion build displays its "Updated" indicator (72h).
 const RECENT_UPDATE_WINDOW_SECS: u64 = 72 * 60 * 60;
 /// Maximum number of recent published companion releases kept in the local catalog for rollbacks & changelogs.
-const MAX_CATALOG_RELEASES: usize = 6;
+const MAX_CATALOG_RELEASES: usize = 12;
 /// Bounded timeout for non-blocking launch-time auto-upgrade checks so offline/slow networks never delay play.
 const LAUNCH_UPGRADE_TIMEOUT: Duration = Duration::from_secs(4);
 
@@ -678,6 +678,44 @@ fn read_dir_names(mods: &Path) -> Vec<String> {
         }
     }
     out
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CompanionRelease {
+    pub version: String,
+    pub tag_name: String,
+    #[serde(default)]
+    pub published_at: Option<String>,
+    #[serde(default)]
+    pub changelog: Option<String>,
+    #[serde(default)]
+    pub release_url: Option<String>,
+}
+
+/// List all published companion releases (newest first) regardless of instance MC version,
+/// so the Changelog tab always shows the complete release history.
+pub async fn get_all_releases(force_refresh: bool) -> Result<Vec<CompanionRelease>, String> {
+    let catalog = fetch_catalog(force_refresh).await?;
+    let mut releases: Vec<CompanionRelease> = catalog
+        .releases
+        .into_iter()
+        .map(|rel| {
+            let version = rel
+                .tag_name
+                .trim_start_matches("mod-v")
+                .trim_start_matches('v')
+                .to_string();
+            CompanionRelease {
+                version,
+                tag_name: rel.tag_name,
+                published_at: rel.published_at,
+                changelog: rel.changelog,
+                release_url: rel.release_url,
+            }
+        })
+        .collect();
+    releases.sort_by(|a, b| version_compare(&b.version, &a.version));
+    Ok(releases)
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -249,6 +249,7 @@ pub fn run() {
             instances::set_ingame_cape_enabled,
             instances::set_instance_companion_enabled,
             instances::get_instance_companion_builds,
+            instances::get_companion_releases,
             instances::reinstall_instance_companion,
             instances::clear_ingame_cape,
             instances::get_ingame_cape,

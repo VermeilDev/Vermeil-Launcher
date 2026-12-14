@@ -5,10 +5,12 @@ import { Component, For, Show, createEffect, createMemo, createSignal } from "so
 import { openUrl } from "@tauri-apps/plugin-opener";
 import {
   CompanionBuild,
+  CompanionRelease,
   ContentVersion,
   ModHit,
   ModUpdate,
   getCfModFiles,
+  getCompanionReleases,
   getInstanceCompanionBuilds,
   getModVersions,
   getProjectDetails,
@@ -26,6 +28,7 @@ import {
   IconArrowUp,
   IconBolt,
   IconCheck,
+  IconChevronDown,
   IconCube,
   IconCurseForge,
   IconDownload,
@@ -218,10 +221,22 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
 
   // Companion mod state
   const [companionBuilds, setCompanionBuilds] = createSignal<CompanionBuild[]>([]);
+  const [companionReleases, setCompanionReleases] = createSignal<CompanionRelease[]>([]);
   const [companionLoading, setCompanionLoading] = createSignal(false);
   const [companionError, setCompanionError] = createSignal<string | null>(null);
   const [selectedCompanionFile, setSelectedCompanionFile] = createSignal<string | null>(null);
   const [companionBusy, setCompanionBusy] = createSignal(false);
+  const [changelogSeen, setChangelogSeen] = createSignal(false);
+  const [expandedChangelogVersions, setExpandedChangelogVersions] = createSignal<Set<string>>(new Set());
+
+  const toggleChangelogVersion = (ver: string) => {
+    setExpandedChangelogVersions((prev) => {
+      const next = new Set(prev);
+      if (next.has(ver)) next.delete(ver);
+      else next.add(ver);
+      return next;
+    });
+  };
 
   const modItem = createMemo(() => (props.item?.kind === "mod" ? props.item : null));
   const localItem = createMemo(() => (props.item?.kind === "local" ? props.item : null));
@@ -236,11 +251,19 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
     }
   });
 
+  // Mark changelog unread dot as seen once the user opens the Changelog tab
+  createEffect(() => {
+    if (isCompanion() && inspTab() === "changelog") {
+      setChangelogSeen(true);
+    }
+  });
+
   // External trigger to jump straight to Companion Changelog tab
   createEffect(() => {
     const trig = props.openChangelogTrigger;
     if (trig && trig > 0 && isCompanion()) {
       setInspTab("changelog");
+      setChangelogSeen(true);
     }
   });
 
@@ -393,6 +416,19 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
       setCompanionLoading(false);
       return;
     }
+    setChangelogSeen(false);
+    // Load full release history (all MC versions) for the Changelog tab
+    getCompanionReleases()
+      .then((rels) => {
+        if (seq !== compFetchSeq) return;
+        setCompanionReleases(rels);
+        if (rels.length > 0) {
+          setExpandedChangelogVersions(new Set([rels[0].version]));
+        }
+      })
+      .catch(() => {
+        // Fallback to compatible builds list below
+      });
     if (!props.openChangelogTrigger) {
       setInspTab("overview");
     }
@@ -576,9 +612,6 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
                 <Show when={compHasUpdate()}>
                   <span class="mod-insp-pill mod-insp-pill--update">v{latestCompBuild()!.version} available</span>
                 </Show>
-                <Show when={!compHasUpdate() && compRecentlyUpdated()}>
-                  <span class="mod-insp-pill mod-insp-pill--updated">Updated</span>
-                </Show>
               </div>
             </div>
           </div>
@@ -597,7 +630,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
               onClick={() => setInspTab("changelog")}
             >
               <span>Changelog</span>
-              <Show when={compHasUpdate() || compRecentlyUpdated()}>
+              <Show when={!changelogSeen() && (compHasUpdate() || compRecentlyUpdated())}>
                 <span class="mod-insp-tab-dot" />
               </Show>
             </button>
@@ -705,63 +738,104 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
               </Show>
               <Show when={!companionLoading() && !companionError()}>
                 <div class="mod-insp-changelog-list">
-                  <For each={companionBuilds()}>
-                    {(b) => (
-                      <div class={`mod-insp-cl-card ${b.is_active ? "is-active" : ""}`}>
-                        <div class="mod-insp-cl-head">
-                          <div class="mod-insp-cl-ver-group">
-                            <span class="mod-insp-cl-ver">v{b.version}</span>
-                            <Show when={b.is_latest}>
-                              <span class="mod-insp-pill mod-insp-pill--accent">Latest</span>
-                            </Show>
-                            <Show when={b.is_active}>
-                              <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Active</span>
-                            </Show>
+                  <For
+                    each={
+                      companionReleases().length > 0
+                        ? companionReleases()
+                        : companionBuilds().map((b) => ({
+                            version: b.version,
+                            tag_name: `v${b.version}`,
+                            published_at: b.published_at,
+                            changelog: b.changelog,
+                            release_url: b.release_url,
+                          }))
+                    }
+                  >
+                    {(rel, idx) => {
+                      const isActiveVer = () =>
+                        Boolean(
+                          (activeCompBuild()?.version || props.companionVersion) &&
+                            (activeCompBuild()?.version || props.companionVersion) === rel.version
+                        );
+                      const isLatestVer = () => idx() === 0;
+                      const isOpen = () => expandedChangelogVersions().has(rel.version);
+                      return (
+                        <div class={`mod-insp-cl-card ${isActiveVer() ? "is-active" : ""} ${isOpen() ? "is-open" : ""}`}>
+                          <div
+                            class="mod-insp-cl-head mod-insp-cl-head--toggle"
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={isOpen()}
+                            onClick={() => toggleChangelogVersion(rel.version)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                toggleChangelogVersion(rel.version);
+                              }
+                            }}
+                          >
+                            <div class="mod-insp-cl-ver-group">
+                              <span class={`mod-insp-cl-chev ${isOpen() ? "is-open" : ""}`}>
+                                <IconChevronDown />
+                              </span>
+                              <span class="mod-insp-cl-ver">v{rel.version}</span>
+                              <Show when={isActiveVer()}>
+                                <span class="inst-status-pill inst-status-pill--installed"><IconCheck /> Active</span>
+                              </Show>
+                              <Show when={isLatestVer() && !isActiveVer()}>
+                                <span class="mod-insp-pill mod-insp-pill--accent">Latest</span>
+                              </Show>
+                            </div>
+                            <div class="mod-insp-cl-meta">
+                              <Show when={rel.published_at}>
+                                {(d) => <span>{formatDate(d())}</span>}
+                              </Show>
+                              <Show when={rel.release_url}>
+                                {(url) => (
+                                  <button
+                                    type="button"
+                                    class="mod-insp-cl-ext tip-right"
+                                    data-tip="View on GitHub"
+                                    aria-label={`View v${rel.version} on GitHub`}
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      openUrl(url()).catch(() => {});
+                                    }}
+                                  >
+                                    <IconExternalLink />
+                                  </button>
+                                )}
+                              </Show>
+                            </div>
                           </div>
-                          <div class="mod-insp-cl-meta">
-                            <Show when={b.published_at}>
-                              {(d) => <span>{formatDate(d())}</span>}
-                            </Show>
-                            <Show when={b.release_url}>
-                              {(url) => (
-                                <button
-                                  type="button"
-                                  class="mod-insp-cl-ext tip-right"
-                                  data-tip="View on GitHub"
-                                  aria-label={`View v${b.version} on GitHub`}
-                                  onClick={() => openUrl(url()).catch(() => {})}
-                                >
-                                  <IconExternalLink />
-                                </button>
+                          <Show when={isOpen()}>
+                            <Show
+                              when={rel.changelog}
+                              fallback={<p class="mod-insp-cl-empty">No release notes recorded for this build.</p>}
+                            >
+                              {(cl) => (
+                                <div class="mod-insp-cl-body">
+                                  <For each={parseChangelog(cl())}>
+                                    {(blk) =>
+                                      blk.kind === "heading" ? (
+                                        <div class="mod-insp-cl-h">{blk.text}</div>
+                                      ) : blk.kind === "bullet" ? (
+                                        <div class="mod-insp-cl-li">
+                                          <span class="mod-insp-cl-dot" />
+                                          <span>{renderInlineMarkdown(blk.text)}</span>
+                                        </div>
+                                      ) : (
+                                        <p class="mod-insp-cl-p">{renderInlineMarkdown(blk.text)}</p>
+                                      )
+                                    }
+                                  </For>
+                                </div>
                               )}
                             </Show>
-                          </div>
+                          </Show>
                         </div>
-                        <Show
-                          when={b.changelog}
-                          fallback={<p class="mod-insp-cl-empty">No release notes recorded for this build.</p>}
-                        >
-                          {(cl) => (
-                            <div class="mod-insp-cl-body">
-                              <For each={parseChangelog(cl())}>
-                                {(blk) =>
-                                  blk.kind === "heading" ? (
-                                    <div class="mod-insp-cl-h">{blk.text}</div>
-                                  ) : blk.kind === "bullet" ? (
-                                    <div class="mod-insp-cl-li">
-                                      <span class="mod-insp-cl-dot" />
-                                      <span>{renderInlineMarkdown(blk.text)}</span>
-                                    </div>
-                                  ) : (
-                                    <p class="mod-insp-cl-p">{renderInlineMarkdown(blk.text)}</p>
-                                  )
-                                }
-                              </For>
-                            </div>
-                          )}
-                        </Show>
-                      </div>
-                    )}
+                      );
+                    }}
                   </For>
                 </div>
               </Show>
@@ -811,7 +885,13 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
           <div class="mod-insp-footer">
             <button
               type="button"
-              class={`btn ${compIsSelectedNewer() ? "btn--success" : "btn--primary"}`}
+              class={`btn ${
+                compIsSelectedNewer()
+                  ? "btn--success"
+                  : selectedCompBuild()?.is_active
+                  ? ""
+                  : "btn--primary"
+              }`}
               style="width:100%"
               disabled={companionBusy() || !selectedCompanionFile()}
               onClick={handleCompanionInstall}
