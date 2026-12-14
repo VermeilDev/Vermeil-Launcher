@@ -997,7 +997,7 @@ pub async fn get_running_session(
                     }
                 }
                 if let Ok(mut settings) = crate::services::settings_service::load().await {
-                    settings.lifetime_play_seconds += elapsed_secs;
+                    settings.record_playtime(elapsed_secs);
                     if crate::services::settings_service::save(&settings).await.is_ok() {
                         crate::services::google_cloud::spawn_background_sync();
                     }

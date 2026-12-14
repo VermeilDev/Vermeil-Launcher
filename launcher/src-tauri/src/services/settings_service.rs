@@ -180,6 +180,10 @@ fn save_unlocked(settings: &LauncherSettings) -> Result<(), Box<dyn std::error::
             if existing.lifetime_play_seconds > to_save.lifetime_play_seconds {
                 to_save.lifetime_play_seconds = existing.lifetime_play_seconds;
             }
+            crate::models::settings::merge_daily_playtime(
+                &mut to_save.daily_play_seconds,
+                &existing.daily_play_seconds,
+            );
             if let Some(ref existing_last) = existing.last_active_at {
                 let should_keep_existing = match to_save.last_active_at {
                     Some(ref incoming_last) => {
@@ -220,6 +224,7 @@ pub async fn patch_cloud_backup_metadata(
     last_cloud_backup: Option<String>,
     min_lifetime_play_seconds: u64,
     newer_last_active_at: Option<String>,
+    merged_daily_play_seconds: Option<&std::collections::BTreeMap<String, u64>>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     let _guard = CONFIG_IO_LOCK.lock().await;
     let config_path = paths::data_dir().join("config.json");
@@ -232,6 +237,9 @@ pub async fn patch_cloud_backup_metadata(
     fresh.last_cloud_backup = last_cloud_backup;
     if min_lifetime_play_seconds > fresh.lifetime_play_seconds {
         fresh.lifetime_play_seconds = min_lifetime_play_seconds;
+    }
+    if let Some(daily) = merged_daily_play_seconds {
+        crate::models::settings::merge_daily_playtime(&mut fresh.daily_play_seconds, daily);
     }
     if let Some(ref incoming_last) = newer_last_active_at {
         if fresh

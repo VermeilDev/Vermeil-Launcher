@@ -328,6 +328,8 @@ export interface LauncherSettings {
   last_cloud_backup?: string | null;
   /** Lifetime playtime in seconds across all sessions and instances ever played in Vermeil. */
   lifetime_play_seconds?: number;
+  /** Per-day playtime in seconds keyed by local date "YYYY-MM-DD" (most recent 60 days). */
+  daily_play_seconds?: Record<string, number>;
   /** ISO-8601 timestamp of the most recent session launched across any instance. */
   last_active_at?: string | null;
   /** Last seen application version. */
@@ -972,6 +974,14 @@ export const setIngameCape = (
 export const setIngameCapeEnabled = (enabled: boolean) =>
   invoke<void>("set_ingame_cape_enabled", { enabled });
 
+export interface CompanionRelease {
+  version: string;
+  tag_name: string;
+  published_at?: string | null;
+  changelog?: string | null;
+  release_url?: string | null;
+}
+
 export interface CompanionBuild {
   file: string;
   version: string;
@@ -996,6 +1006,14 @@ export const setInstanceCompanionEnabled = (id: string, enabled: boolean) =>
 /** Query available Vermeil companion builds compatible with this instance. */
 export const getInstanceCompanionBuilds = (id: string, forceRefresh?: boolean) =>
   invoke<CompanionBuild[]>("get_instance_companion_builds", { id, forceRefresh });
+
+/** Query all published Vermeil companion releases (for the full Changelog tab). */
+export const getCompanionReleases = (forceRefresh?: boolean) =>
+  forceRefresh
+    ? invoke<CompanionRelease[]>("get_companion_releases", { forceRefresh: true })
+    : cachedInvoke("get_companion_releases", META_TTL_MS, () =>
+        invoke<CompanionRelease[]>("get_companion_releases", { forceRefresh: false })
+      );
 
 /** Reinstall or switch the Vermeil companion mod build on this instance. */
 export const reinstallInstanceCompanion = (id: string, file?: string) =>

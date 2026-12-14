@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+
+/// Maximum number of daily playtime buckets retained in `config.json` (most recent 60 days).
+const MAX_DAILY_PLAYTIME_DAYS: usize = 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LauncherSettings {
@@ -131,6 +134,10 @@ pub struct LauncherSettings {
     /// Preserved even when instances are deleted so global stats never reset.
     #[serde(default)]
     pub lifetime_play_seconds: u64,
+    /// Per-day play time in seconds keyed by local date `"YYYY-MM-DD"` (most recent 60 days).
+    /// Drives the Account screen weekly activity graph and syncs monotonically via cloud backup.
+    #[serde(default)]
+    pub daily_play_seconds: BTreeMap<String, u64>,
     /// Timestamp (ISO-8601) of the most recent session launched across any instance.
     /// Preserved even when instances are deleted.
     #[serde(default)]
@@ -292,8 +299,108 @@ impl Default for LauncherSettings {
             adaptive_ram_max_mb: 0,
             last_cloud_backup: None,
             lifetime_play_seconds: 0,
+            daily_play_seconds: BTreeMap::new(),
             last_active_at: None,
             last_app_version: Some(env!("CARGO_PKG_VERSION").to_string()),
         }
+    }
+}
+
+impl LauncherSettings {
+    /// Record elapsed play seconds into both `lifetime_play_seconds` and today's local
+    /// `"YYYY-MM-DD"` bucket in `daily_play_seconds`, pruning history beyond 60 days.
+    pub fn record_playtime(&mut self, elapsed_secs: u64) {
+        if elapsed_secs == 0 {
+            return;
+        }
+        self.lifetime_play_seconds += elapsed_secs;
+        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
+        *self.daily_play_seconds.entry(today).or_insert(0) += elapsed_secs;
+        prune_daily_playtime(&mut self.daily_play_seconds);
+    }
+}
+
+/// Monotonically merges `incoming` daily playtime buckets into `target`, taking the higher
+/// value for each date so stale frontend snapshots or multi-PC cloud syncs never erase history.
+pub fn merge_daily_playtime(target: &mut BTreeMap<String, u64>, incoming: &BTreeMap<String, u64>) {
+    for (day, &secs) in incoming {
+        if secs == 0 {
+            continue;
+        }
+        let entry = target.entry(day.clone()).or_insert(0);
+        if secs > *entry {
+            *entry = secs;
+        }
+    }
+    prune_daily_playtime(target);
+}
+
+pub fn prune_daily_playtime(map: &mut BTreeMap<String, u64>) {
+    prune_daily_playtime_as_of(map, chrono::Local::now().date_naive());
+}
+
+fn prune_daily_playtime_as_of(map: &mut BTreeMap<String, u64>, today: chrono::NaiveDate) {
+    let cutoff = today - chrono::Duration::days(MAX_DAILY_PLAYTIME_DAYS as i64);
+    let cutoff_key = cutoff.format("%Y-%m-%d").to_string();
+    map.retain(|day, secs| {
+        *secs > 0 && day.len() == 10 && day.as_str() >= cutoff_key.as_str()
+    });
+    while map.len() > MAX_DAILY_PLAYTIME_DAYS {
+        if let Some(oldest) = map.keys().next().cloned() {
+            map.remove(&oldest);
+        } else {
+            break;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn merge_daily_playtime_is_monotonic_and_prunes() {
+        let today = chrono::Local::now().date_naive();
+        let d0 = today.format("%Y-%m-%d").to_string();
+        let d1 = (today - chrono::Duration::days(1)).format("%Y-%m-%d").to_string();
+        let d2 = (today - chrono::Duration::days(2)).format("%Y-%m-%d").to_string();
+
+        let mut local = BTreeMap::new();
+        local.insert(d0.clone(), 1200);
+        local.insert(d1.clone(), 300);
+
+        let mut cloud = BTreeMap::new();
+        cloud.insert(d0.clone(), 600);
+        cloud.insert(d1.clone(), 900);
+        cloud.insert(d2.clone(), 450);
+
+        merge_daily_playtime(&mut local, &cloud);
+        assert_eq!(local.get(&d0), Some(&1200));
+        assert_eq!(local.get(&d1), Some(&900));
+        assert_eq!(local.get(&d2), Some(&450));
+
+        // Calendar-age cutoff drops dates older than MAX_DAILY_PLAYTIME_DAYS and zero entries
+        let ref_day = chrono::NaiveDate::from_ymd_opt(2026, 12, 15).unwrap();
+        let mut aged = BTreeMap::new();
+        aged.insert("2026-09-01".to_string(), 3600); // > 60 days old -> pruned
+        aged.insert("2026-12-10".to_string(), 0);    // 0s -> pruned
+        aged.insert("2026-12-14".to_string(), 1800); // recent -> kept
+        aged.insert("2026-12-15".to_string(), 900);  // today -> kept
+        prune_daily_playtime_as_of(&mut aged, ref_day);
+        assert!(!aged.contains_key("2026-09-01"));
+        assert!(!aged.contains_key("2026-12-10"));
+        assert_eq!(aged.get("2026-12-14"), Some(&1800));
+        assert_eq!(aged.get("2026-12-15"), Some(&900));
+
+        // Entry cap still holds at MAX_DAILY_PLAYTIME_DAYS for recent/future keys
+        let mut big = BTreeMap::new();
+        for i in 0..75i64 {
+            let k = (ref_day - chrono::Duration::days(50) + chrono::Duration::days(i))
+                .format("%Y-%m-%d")
+                .to_string();
+            big.insert(k, (i + 1) as u64);
+        }
+        prune_daily_playtime_as_of(&mut big, ref_day);
+        assert_eq!(big.len(), MAX_DAILY_PLAYTIME_DAYS);
     }
 }

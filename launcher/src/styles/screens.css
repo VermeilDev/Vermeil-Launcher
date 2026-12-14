@@ -3956,6 +3956,380 @@
   cursor: default;
 }
 
+/* Playtime Activity Weekly Panel (Single-Surface 2-Column Split — Zero Nested Box Clutter) */
+.acct-activity-panel {
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--surface-panel);
+  padding: 16px 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.acct-activity-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.acct-week-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-xs);
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+}
+
+.acct-week-btn {
+  appearance: none;
+  border: none;
+  background: transparent;
+  width: 22px;
+  height: 22px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+.acct-week-btn svg {
+  width: 13px;
+  height: 13px;
+}
+.acct-week-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text-bright);
+}
+.acct-week-btn:disabled {
+  opacity: 0.28;
+  cursor: default;
+}
+
+.acct-week-label {
+  appearance: none;
+  border: none;
+  background: transparent;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-muted);
+  padding: 0 8px;
+  height: 22px;
+  min-width: 84px;
+  text-align: center;
+  white-space: nowrap;
+  border-radius: 4px;
+}
+.acct-week-label.is-clickable {
+  cursor: pointer;
+  color: var(--text);
+}
+.acct-week-label.is-clickable:hover {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--accent-strong);
+}
+
+.acct-activity-body {
+  display: grid;
+  grid-template-columns: 236px minmax(0, 1fr);
+  gap: 22px;
+  align-items: stretch;
+}
+
+@media (max-width: 980px) {
+  .acct-activity-body {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+  .acct-activity-summary {
+    padding-right: 0 !important;
+    border-right: none !important;
+    padding-bottom: 14px;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+.acct-activity-summary {
+  padding-right: 20px;
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 12px;
+  min-width: 0;
+}
+
+.acct-hero-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.acct-stat-k {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.acct-hero-val-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.acct-hero-val {
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1.05;
+  letter-spacing: -0.03em;
+  color: var(--text-bright);
+}
+
+.acct-hero-lifetime {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.acct-meta-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+
+.acct-meta-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.acct-meta-k {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  flex-shrink: 0;
+}
+
+.acct-meta-v-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+  text-align: right;
+}
+
+.acct-meta-v {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--text);
+  max-width: 145px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.acct-meta-sub {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  color: var(--text-muted);
+  max-width: 145px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* Right Histogram Pane */
+.acct-chart-pane {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  padding-top: 12px;
+}
+
+.acct-chart-y {
+  height: 96px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+  color: var(--text-faint);
+  text-align: right;
+  min-width: 26px;
+  flex-shrink: 0;
+  user-select: none;
+}
+.acct-chart-y span:first-child { transform: translateY(-4px); }
+.acct-chart-y span:nth-child(2) { transform: translateY(0px); }
+.acct-chart-y span:last-child { transform: translateY(3px); }
+
+.acct-chart-stage {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.acct-chart-plot {
+  position: relative;
+  height: 96px;
+  display: flex;
+  align-items: stretch;
+}
+
+.acct-chart-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 1px;
+  pointer-events: none;
+}
+.acct-chart-line--top {
+  top: 0;
+  border-top: 1px dashed rgba(255, 255, 255, 0.06);
+}
+.acct-chart-line--mid {
+  top: 50%;
+  border-top: 1px dashed rgba(255, 255, 255, 0.05);
+}
+.acct-chart-line--base {
+  bottom: 0;
+  background: var(--border-strong);
+}
+
+.acct-chart-cols {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+  padding: 0 2px;
+}
+
+.acct-bar-col {
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-radius: 5px 5px 0 0;
+  transition: background 0.14s ease;
+  cursor: default;
+}
+
+.acct-bar-col:hover {
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.acct-bar-slot {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+
+.acct-bar-fill {
+  position: relative;
+  width: 100%;
+  border-radius: 5px 5px 0 0;
+  background: rgba(255, 255, 255, 0.09);
+  transition: height 0.26s var(--ease-out), background 0.14s ease, filter 0.14s ease;
+}
+
+.acct-bar-val {
+  position: absolute;
+  bottom: calc(100% + 4px);
+  left: 50%;
+  transform: translateX(-50%);
+  white-space: nowrap;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 650;
+  color: var(--text-muted);
+  line-height: 1;
+  opacity: 0.88;
+  pointer-events: none;
+  transition: color 0.14s ease, opacity 0.14s ease;
+}
+.acct-bar-col.is-today .acct-bar-val,
+.acct-bar-col:hover .acct-bar-val {
+  color: var(--text-bright);
+  opacity: 1;
+}
+.acct-bar-fill.has-val {
+  background: color-mix(in srgb, var(--accent) 52%, var(--surface-raised));
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.20);
+}
+.acct-bar-col.is-today .acct-bar-fill.has-val {
+  background: var(--accent);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.30);
+}
+.acct-bar-col.is-today:not(.has-val) .acct-bar-fill {
+  background: color-mix(in srgb, var(--accent) 48%, transparent);
+}
+.acct-bar-col:hover .acct-bar-fill.has-val {
+  filter: brightness(1.14);
+}
+.acct-bar-col.is-future .acct-bar-fill {
+  opacity: 0.35;
+}
+
+.acct-chart-x {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 7px;
+  padding: 0 2px;
+}
+
+.acct-x-label {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  line-height: 1.15;
+  user-select: none;
+}
+
+.acct-x-day {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--text-muted);
+}
+
+.acct-x-num {
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  color: var(--text-faint);
+}
+
+.acct-x-label.is-today .acct-x-day {
+  color: var(--accent-strong);
+  font-weight: 750;
+}
+.acct-x-label.is-today .acct-x-num {
+  color: var(--accent);
+  font-weight: 700;
+}
+
 /* Google Cloud Sync Panel */
 .acct-cloud-panel {
   border-radius: var(--radius-md);

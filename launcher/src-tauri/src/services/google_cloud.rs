@@ -754,6 +754,11 @@ pub fn sanitize_settings_for_cloud(source: &LauncherSettings) -> LauncherSetting
         ingame_cape: defaults.ingame_cape,
         last_cloud_backup: source.last_cloud_backup.clone(),
         lifetime_play_seconds: source.lifetime_play_seconds,
+        daily_play_seconds: {
+            let mut pruned = source.daily_play_seconds.clone();
+            crate::models::settings::prune_daily_playtime(&mut pruned);
+            pruned
+        },
         last_active_at: source.last_active_at.clone(),
         last_app_version: defaults.last_app_version,
     }
@@ -853,10 +858,14 @@ pub fn merge_restored_settings(
     // 6. Custom keybinds (restored from cloud)
     merged.keybinds = cloud_backup.keybinds.clone();
 
-    // 7. Lifetime play stats: take the greater playtime and most recent active date
+    // 7. Lifetime & daily play stats: take the greater playtime and most recent active date
     if cloud_backup.lifetime_play_seconds > merged.lifetime_play_seconds {
         merged.lifetime_play_seconds = cloud_backup.lifetime_play_seconds;
     }
+    crate::models::settings::merge_daily_playtime(
+        &mut merged.daily_play_seconds,
+        &cloud_backup.daily_play_seconds,
+    );
     if let Some(ref cloud_last) = cloud_backup.last_active_at {
         if merged
             .last_active_at
@@ -934,6 +943,10 @@ async fn perform_backup_with_context(
         if existing_cloud.settings.lifetime_play_seconds > settings.lifetime_play_seconds {
             settings.lifetime_play_seconds = existing_cloud.settings.lifetime_play_seconds;
         }
+        crate::models::settings::merge_daily_playtime(
+            &mut settings.daily_play_seconds,
+            &existing_cloud.settings.daily_play_seconds,
+        );
         if let Some(ref cloud_last) = existing_cloud.settings.last_active_at {
             if settings
                 .last_active_at
@@ -1027,6 +1040,7 @@ async fn perform_backup_with_context(
         Some(now_iso.clone()),
         settings.lifetime_play_seconds,
         settings.last_active_at.clone(),
+        Some(&settings.daily_play_seconds),
     )
     .await;
 
@@ -1107,6 +1121,7 @@ async fn perform_restore_with_id(
     // last_active_at than what was in the cloud backup, push the merged counters back up to
     // Google Drive immediately reusing the known file ID and preloaded cloud backup (zero extra GETs).
     let local_had_newer_stats = restored_settings.lifetime_play_seconds > backup.settings.lifetime_play_seconds
+        || restored_settings.daily_play_seconds != backup.settings.daily_play_seconds
         || restored_settings.last_active_at != backup.settings.last_active_at;
     if local_had_newer_stats {
         let _ = perform_backup_with_context(access_token, Some(existing_file_id), Some(&backup)).await;
