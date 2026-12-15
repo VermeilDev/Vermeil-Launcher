@@ -462,7 +462,54 @@ const Skins: Component = () => {
   };
   const zoomIn = () => applyZoom(zoomLevel() + ZOOM_STEP);
   const zoomOut = () => applyZoom(zoomLevel() - ZOOM_STEP);
+  const CAM_ORBIT_DURATION = 0.52;
+  const CAPE_VIEW_AZIMUTH = Math.PI - 0.22; // Crisp 3/4 back showcase angle for capes & elytra
+  const camOrbit = {
+    active: false,
+    elapsed: 0,
+    startAngle: 0,
+    deltaAngle: 0,
+    horizR: 60,
+    offsetY: 0,
+  };
+  const orbitCameraTo = (targetAngle: number) => {
+    if (!viewer) return;
+    const t = viewer.controls.target;
+    const ox = viewer.camera.position.x - t.x;
+    const oy = viewer.camera.position.y - t.y;
+    const oz = viewer.camera.position.z - t.z;
+    const totalR = Math.hypot(ox, oy, oz) || 60;
+    let horizR = Math.hypot(ox, oz);
+    let offsetY = oy;
+    if (horizR < 4) {
+      // Camera was dragged nearly straight overhead; ease down to a clean viewing elevation.
+      horizR = totalR * 0.96;
+      offsetY = totalR * 0.12;
+    }
+    const startAngle = Math.atan2(ox, oz);
+    let delta = ((targetAngle - startAngle + Math.PI) % (Math.PI * 2)) - Math.PI;
+    if (delta < -Math.PI) delta += Math.PI * 2;
+    if (Math.abs(delta) < 0.04) {
+      camOrbit.active = false;
+      return;
+    }
+    camOrbit.active = true;
+    camOrbit.elapsed = 0;
+    camOrbit.startAngle = startAngle;
+    camOrbit.deltaAngle = delta;
+    camOrbit.horizR = horizR;
+    camOrbit.offsetY = offsetY;
+  };
+  let prevLockerTab: "skins" | "capes" = lockerTab();
+  createEffect(() => {
+    const tab = lockerTab();
+    if (tab === prevLockerTab) return;
+    prevLockerTab = tab;
+    orbitCameraTo(tab === "capes" ? CAPE_VIEW_AZIMUTH : 0);
+  });
+
   const resetCamera = () => {
+    camOrbit.active = false;
     setZoomLevel(ZOOM_DEFAULT);
     if (!viewer) return;
     viewer.controls.reset();
@@ -722,6 +769,22 @@ const Skins: Component = () => {
         }
       }
 
+      // Smooth camera orbit when switching between Wardrobe (front) and Capes & Wings (back)
+      if (camOrbit.active && viewer) {
+        camOrbit.elapsed += dt;
+        const p = Math.min(1, camOrbit.elapsed / CAM_ORBIT_DURATION);
+        const ease = p < 0.5 ? 4 * p * p * p : 1 - Math.pow(-2 * p + 2, 3) / 2;
+        const angle = camOrbit.startAngle + camOrbit.deltaAngle * ease;
+        const t = viewer.controls.target;
+        viewer.camera.position.set(
+          t.x + Math.sin(angle) * camOrbit.horizR,
+          t.y + camOrbit.offsetY,
+          t.z + Math.cos(angle) * camOrbit.horizR,
+        );
+        viewer.controls.update();
+        if (p >= 1) camOrbit.active = false;
+      }
+
       // Subtle cape/elytra flutter impulse when equipping a new cape
       if (capeFlutterElapsed < CAPE_FLUTTER_DURATION) {
         capeFlutterElapsed += dt;
@@ -738,6 +801,12 @@ const Skins: Component = () => {
     });
     viewer.animation = anim;
     viewer.controls.enableZoom = false;
+    // Cancel auto-orbit immediately if the user grabs the canvas to drag manually.
+    const onControlStart = () => {
+      camOrbit.active = false;
+    };
+    viewer.controls.addEventListener("start", onControlStart);
+    onCleanup(() => viewer?.controls.removeEventListener("start", onControlStart));
     // Zoom out from the default (0.9) so the full model fits with comfortable headroom.
     viewer.zoom = zoomLevel();
     viewer.controls.saveState();
@@ -778,7 +847,7 @@ const Skins: Component = () => {
       const destroyParticles = initVoxelEmbers(particleCanvas, stageEl, {
         count: 85,
         vpX: 0.5,
-        vpY: 0.48,
+        vpY: 0.46,
         floorOrigin: true,
       });
       onCleanup(destroyParticles);

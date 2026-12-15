@@ -298,8 +298,8 @@ const Home: Component = () => {
     if (heroEmberCanvas && heroStageEl) {
       const destroyEmbers = initVoxelEmbers(heroEmberCanvas, heroStageEl, {
         count: 68,
-        vpX: 0.72,
-        vpY: 0.42,
+        vpX: 0.5,
+        vpY: 0.46,
         floorOrigin: true,
       });
       onCleanup(destroyEmbers);
