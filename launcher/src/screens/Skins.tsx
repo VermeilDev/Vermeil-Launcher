@@ -463,7 +463,7 @@ const Skins: Component = () => {
   const zoomIn = () => applyZoom(zoomLevel() + ZOOM_STEP);
   const zoomOut = () => applyZoom(zoomLevel() - ZOOM_STEP);
   const CAM_ORBIT_DURATION = 0.52;
-  const CAPE_VIEW_AZIMUTH = Math.PI - 0.22; // Crisp 3/4 back showcase angle for capes & elytra
+  const CAPE_VIEW_AZIMUTH = Math.PI; // Straight-on 180° back view matching the dead-center front pose
   const camOrbit = {
     active: false,
     elapsed: 0,
@@ -487,7 +487,8 @@ const Skins: Component = () => {
       offsetY = totalR * 0.12;
     }
     const startAngle = Math.atan2(ox, oz);
-    let delta = ((targetAngle - startAngle + Math.PI) % (Math.PI * 2)) - Math.PI;
+    let delta = (targetAngle - startAngle) % (Math.PI * 2);
+    if (delta > Math.PI) delta -= Math.PI * 2;
     if (delta < -Math.PI) delta += Math.PI * 2;
     if (Math.abs(delta) < 0.04) {
       camOrbit.active = false;
