@@ -663,6 +663,43 @@ const ANIM_FPS = 24;
 
 interface CapeViewer {
   loadCape: (source: CanvasImageSource, options: { backEquipment: "cape" | "elytra" }) => unknown;
+  capeCanvas?: HTMLCanvasElement;
+  playerObject?: {
+    backEquipment: "cape" | "elytra" | null;
+    cape?: { map?: { needsUpdate: boolean } | null };
+    elytra?: { map?: { needsUpdate: boolean } | null };
+  };
+}
+
+/**
+ * Push a freshly-baked cape canvas onto a skinview3d viewer. Reuses the existing
+ * Three.js CanvasTexture in-place (`needsUpdate = true`) whenever dimensions and
+ * back-equipment match, avoiding 24x/sec texture disposal & GPU reallocation.
+ */
+export function uploadCapeCanvas(
+  viewer: CapeViewer,
+  source: HTMLCanvasElement,
+  backEquipment: "cape" | "elytra" = "cape",
+): void {
+  const capeCanvas = viewer.capeCanvas;
+  const playerObj = viewer.playerObject;
+  const activeMap = backEquipment === "elytra" ? playerObj?.elytra?.map : playerObj?.cape?.map;
+  if (
+    capeCanvas &&
+    activeMap &&
+    playerObj?.backEquipment === backEquipment &&
+    capeCanvas.width === source.width &&
+    capeCanvas.height === source.height
+  ) {
+    const ctx = capeCanvas.getContext("2d");
+    if (ctx) {
+      ctx.clearRect(0, 0, capeCanvas.width, capeCanvas.height);
+      ctx.drawImage(source, 0, 0);
+      activeMap.needsUpdate = true;
+      return;
+    }
+  }
+  viewer.loadCape(source, { backEquipment });
 }
 
 /**
@@ -675,6 +712,7 @@ export class CapeAnimator {
   private src: FrameSource | null = null;
   private raf = 0;
   private last = 0;
+  private lastFrame: CanvasImageSource | null = null;
   private readonly canvas = document.createElement("canvas");
 
   constructor(
@@ -687,24 +725,27 @@ export class CapeAnimator {
     this.stop();
     const src = await FrameSource.load(sourceDataUrl);
     this.src = src;
-    this.render(); // paint the first frame immediately
+    this.render(true); // paint the first frame immediately
     if (!src.animated) return; // static fallback — no loop needed
     const tick = (ts: number) => {
       this.raf = requestAnimationFrame(tick);
       if (ts - this.last < 1000 / ANIM_FPS) return;
       this.last = ts;
-      this.render();
+      this.render(false);
     };
     this.raf = requestAnimationFrame(tick);
   }
 
-  /** Bake + upload the current frame once (used immediately and each tick). */
-  render(): void {
+  /** Bake + upload the current frame (skips redundant work when animated frame hasn't advanced). */
+  render(force = true): void {
     if (!this.src) return;
+    const frame = this.src.current();
+    if (!force && frame === this.lastFrame) return;
+    this.lastFrame = frame;
     const p = this.getParams();
-    bakeCape(this.canvas, this.src.current(), this.src.width, this.src.height, p);
+    bakeCape(this.canvas, frame, this.src.width, this.src.height, p);
     try {
-      this.viewer.loadCape(this.canvas, { backEquipment: p.elytra ? "elytra" : "cape" });
+      uploadCapeCanvas(this.viewer, this.canvas, p.elytra ? "elytra" : "cape");
     } catch {
       // viewer may be mid-teardown; ignore.
     }
@@ -716,6 +757,7 @@ export class CapeAnimator {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
     }
+    this.lastFrame = null;
     this.src?.dispose();
     this.src = null;
   }

@@ -23,6 +23,7 @@ import {
   posToScale,
   scaleToPos,
   snapAngle,
+  uploadCapeCanvas,
 } from "../lib/cape";
 
 /**
@@ -57,7 +58,7 @@ import {
 // an unfolded cross-net — the front panel plus the 1-texel side/top/bottom
 // faces around it (12×18 texels) — so 20px keeps it compact and balanced with
 // the 3D preview beside it.
-const DISP = 20;
+const DISP = 19;
 // Bake-resolution choices: multiplier of the 64×32 atlas → baked texture size.
 // 1× is the classic pixelated cape; 32× (2048×1024) is the sharpest the
 // backend accepts. skinview3d renders whatever resolution we hand it.
@@ -155,9 +156,11 @@ const CustomCapeEditor: Component<Props> = (props) => {
   let fileInput: HTMLInputElement | undefined;
   let viewer: SkinViewer | undefined;
   // Reused offscreen canvas for the HD bake — avoids allocating one per drag
-  // frame. Passed straight to loadCape (a canvas is a TextureSource, so the
-  // load is synchronous with no per-frame PNG encode/decode).
+  // frame. Uploaded in-place via uploadCapeCanvas so WebGL never reallocates
+  // the Three.js texture on every tick.
   let bakeCanvas: HTMLCanvasElement | undefined;
+  let cachedAccent = "#8270f5";
+  let lastAnimFrame: CanvasImageSource | null = null;
 
   // ─── Compositing ───
 
@@ -178,11 +181,7 @@ const CustomCapeEditor: Component<Props> = (props) => {
     return c;
   };
 
-  /** Push the freshly-baked cape into the 3D preview. Passing the canvas
-   *  (not a data URL) keeps loadCape synchronous, so dragging stays smooth.
-   *  Rendered with skinview3d's default nearest filtering so each cape texel
-   *  is a crisp block — the chosen resolution then directly controls how
-   *  pixelated the cape looks, matching how the game draws cape textures. */
+  /** Push the freshly-baked cape into the 3D preview in place (zero texture reallocation). */
   const updatePreview = () => {
     if (!viewer) return;
     const cv = bakeCapeCanvas();
@@ -191,7 +190,7 @@ const CustomCapeEditor: Component<Props> = (props) => {
       return;
     }
     try {
-      viewer.loadCape(cv, { backEquipment: "cape" });
+      uploadCapeCanvas(viewer as any, cv, "cape");
     } catch (e) {
       console.error("Cape preview failed:", e);
     }
@@ -251,39 +250,34 @@ const CustomCapeEditor: Component<Props> = (props) => {
     }
     ctx.restore();
 
-    // Guide grid — one line per texel across the net.
-    ctx.strokeStyle = "rgba(255,255,255,0.10)";
+    // Guide grid — single batched path (one stroke call instead of 32).
+    ctx.strokeStyle = "rgba(255,255,255,0.09)";
     ctx.lineWidth = 1;
+    ctx.beginPath();
     for (let gx = 0; gx <= NET_W; gx++) {
-      ctx.beginPath();
       ctx.moveTo(gx * DISP + 0.5, 0);
       ctx.lineTo(gx * DISP + 0.5, H);
-      ctx.stroke();
     }
     for (let gy = 0; gy <= NET_H; gy++) {
-      ctx.beginPath();
       ctx.moveTo(0, gy * DISP + 0.5);
       ctx.lineTo(W, gy * DISP + 0.5);
-      ctx.stroke();
     }
+    ctx.stroke();
 
     // Outline the front panel so it's clear which region is the visible face
     // vs the thin wrap edges around it.
-    const themeAccent =
-      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8270f5";
-    ctx.strokeStyle = themeAccent;
+    ctx.strokeStyle = cachedAccent;
     ctx.lineWidth = 2;
     ctx.strokeRect(FX * DISP, FY * DISP, PANEL.w * DISP, PANEL.h * DISP);
   };
 
   const refresh = () => {
-    redrawWorkspace(); // cheap (220×352) — keep immediate so dragging feels live
-    schedulePreview(); // expensive (HD bake + GPU upload) — coalesce to one/frame
+    lastAnimFrame = frameSrc ? frameSrc.current() : null;
+    redrawWorkspace(); // cheap — keep immediate so dragging feels live
+    schedulePreview(); // coalesce GPU upload to one/frame
   };
 
-  // The 3D preview re-bakes an HD texture and re-uploads it to the GPU, which
-  // is too heavy to run on every pointermove/slider tick (a 32× cape is a
-  // 2048×1024 texture). Coalesce updates to at most one per animation frame.
+  // Coalesce preview GPU uploads to at most one per animation frame.
   let previewRaf = 0;
   const schedulePreview = () => {
     if (previewRaf) return;
@@ -293,10 +287,8 @@ const CustomCapeEditor: Component<Props> = (props) => {
     });
   };
 
-  // Animation loop for animated sources (GIF / APNG / WebP). The source <img>
-  // advances frames natively; we re-bake the current frame and re-draw the
-  // workspace at a capped rate so the editor previews the motion. Throttled to
-  // ~24fps to bound the per-frame HD re-upload.
+  // Animation loop for animated sources (GIF / APNG / WebP). Skips both
+  // canvas redraw and GPU upload whenever the source frame hasn't advanced.
   let animRaf = 0;
   let animLast = 0;
   const ANIM_FPS = 24;
@@ -304,6 +296,10 @@ const CustomCapeEditor: Component<Props> = (props) => {
     animRaf = requestAnimationFrame(animTick);
     if (ts - animLast < 1000 / ANIM_FPS) return;
     animLast = ts;
+    if (!frameSrc || solid()) return;
+    const cur = frameSrc.current();
+    if (cur === lastAnimFrame) return;
+    lastAnimFrame = cur;
     redrawWorkspace();
     updatePreview();
   };
@@ -496,12 +492,15 @@ const CustomCapeEditor: Component<Props> = (props) => {
   // ─── Lifecycle ───
 
   onMount(async () => {
+    cachedAccent =
+      getComputedStyle(document.documentElement).getPropertyValue("--accent").trim() || "#8270f5";
+
     if (previewCanvas) {
-      viewer = new SkinViewer({ canvas: previewCanvas, width: 240, height: 360 });
+      viewer = new SkinViewer({ canvas: previewCanvas, width: 248, height: 342 });
       viewer.controls.enableZoom = false;
-      viewer.zoom = 0.78;
-      // Rotate the body so the cape's outer face points at the camera.
-      viewer.playerObject.rotation.y = Math.PI;
+      viewer.zoom = 0.8;
+      // Slight 3/4 back angle so the cape is immediately visible on the player's back.
+      viewer.playerObject.rotation.y = Math.PI - 0.28;
       if (props.skinTexture) {
         try {
           viewer.loadSkin(props.skinTexture);
@@ -571,39 +570,42 @@ const CustomCapeEditor: Component<Props> = (props) => {
       }}
     >
       <div class="modal cape-editor-modal">
-        {/* Header */}
+        {/* Clean Minimal Header */}
         <div class="cape-editor-header">
           <div class="cape-editor-header-left">
-            <span class="card-section-tag tag-settings-skins">CAPE STUDIO</span>
             <span class="cape-editor-title">
-              {props.editing ? `Edit Cape: ${props.editing.name}` : "Design Custom Cape"}
+              {props.editing ? "Edit Cape" : "Cape Studio"}
             </span>
+            <Show when={isAnimated() && !solid()}>
+              <span class="cape-live-pill">
+                <span class="cape-live-dot" />
+                Animated
+              </span>
+            </Show>
           </div>
+          <span class="cape-editor-dim">
+            {solid() ? "Solid Fabric" : `${res() * 64}×${res() * 32}`}
+          </span>
         </div>
 
-        <div class="modal-body cape-editor-body">
-          <input
-            ref={fileInput}
-            type="file"
-            accept="image/png,image/jpeg,image/gif,image/webp,image/bmp"
-            style="display:none"
-            onChange={handleFileSelected}
-          />
+        <input
+          ref={fileInput}
+          type="file"
+          accept="image/png,image/jpeg,image/gif,image/webp,image/bmp"
+          style="display:none"
+          onChange={handleFileSelected}
+        />
 
-          <div class="cape-editor-stage-grid">
-            {/* 2D Positioning Workspace */}
-            <div class="cape-stage-card">
-              <div class="cape-stage-header">
-                <div class="cape-stage-title-wrap">
-                  <span class="cape-stage-tag">2D CANVAS NET</span>
-                  <span class="cape-stage-hint">Drag to move · Scroll to scale</span>
-                </div>
-                <Show when={hasImage() && !solid()}>
-                  <span class="skins-count-badge">{(PANEL.w + 2)}×{(PANEL.h + 2)}</span>
-                </Show>
+        {/* Airy 2-Column Workbench: Left Unified Visual Stage | Right Flush-Banded Controls */}
+        <div class="cape-workbench">
+          {/* Left Unified Dot-Matrix Stage (Zero Nested Card Soup) */}
+          <div class="cape-stage">
+            <div class="cape-stage-col">
+              <div class="cape-stage-cap">
+                <span class="cape-stage-name">2D Net</span>
+                <span class="cape-stage-hint">Drag · Scroll</span>
               </div>
-
-              <div class="cape-stage-well cape-workspace-well">
+              <div class="cape-net-wrap">
                 <canvas
                   ref={workspaceCanvas}
                   class="cape-workspace-canvas"
@@ -611,10 +613,10 @@ const CustomCapeEditor: Component<Props> = (props) => {
                   height={(PANEL.h + 2) * DISP}
                   onPointerDown={onWorkspacePointerDown}
                   onWheel={onWorkspaceWheel}
-                  style={{ cursor: hasImage() ? "move" : "default" }}
+                  style={{ cursor: hasImage() && !solid() ? "move" : "default" }}
                 />
                 <Show when={!hasImage() && !solid()}>
-                  <button class="cape-workspace-dropzone" onClick={handleUploadClick}>
+                  <button type="button" class="cape-workspace-dropzone" onClick={handleUploadClick}>
                     <div class="cape-dropzone-icon">
                       <IconUpload />
                     </div>
@@ -625,185 +627,168 @@ const CustomCapeEditor: Component<Props> = (props) => {
               </div>
             </div>
 
-            {/* Live 3D Preview */}
-            <div class="cape-stage-card">
-              <div class="cape-stage-header">
-                <div class="cape-stage-title-wrap">
-                  <span class="cape-stage-tag">3D FIGURINE PREVIEW</span>
-                  <span class="cape-stage-hint">Drag to rotate stand</span>
-                </div>
-                <Show when={isAnimated() && !solid()}>
-                  <span class="skins-animated-badge">Animated</span>
-                </Show>
-              </div>
+            <div class="cape-stage-divider" aria-hidden="true" />
 
-              <div class="cape-stage-well cape-preview-well">
-                <canvas ref={previewCanvas} class="cape-preview-canvas" />
+            <div class="cape-stage-col cape-stage-col--3d">
+              <div class="cape-stage-cap">
+                <span class="cape-stage-name">3D Preview</span>
+                <span class="cape-stage-hint">Drag to orbit</span>
               </div>
+              <canvas ref={previewCanvas} class="cape-preview-canvas" />
             </div>
           </div>
 
-          {/* Controls Section */}
-          <div class="cape-controls-section">
-            {/* Top Properties Bar: Name & Mode Toggle */}
-            <div class="cape-properties-bar">
-              <div class="cape-prop-group cape-name-group">
-                <label class="cape-prop-label">Cape Name</label>
-                <input
-                  class="cape-text-input"
-                  value={name()}
-                  onInput={(e) => setName(e.currentTarget.value)}
-                  placeholder="Custom Cape"
-                />
-              </div>
+          {/* Right Flush-Banded Control Rail */}
+          <aside class="cape-inspector">
+            <div class="cape-inspector-scroll">
+              {/* Band 1: Name & Mode */}
+              <div class="cape-band">
+                <div class="cape-field">
+                  <label class="cape-label">Name</label>
+                  <input
+                    class="cape-text-input"
+                    value={name()}
+                    onInput={(e) => setName(e.currentTarget.value)}
+                    placeholder="Custom Cape"
+                  />
+                </div>
 
-              <div class="cape-prop-group cape-mode-group">
-                <label class="cape-prop-label">Cape Type</label>
-                <div class="skins-segmented-switch">
+                <div class="segmented cape-mode-seg">
                   <button
-                    class="skins-segment-btn"
-                    classList={{ active: !solid() }}
+                    type="button"
+                    class={`seg-btn ${!solid() ? "active" : ""}`}
                     onClick={() => setMode(false)}
                   >
-                    Image / Animated
+                    Image / GIF
                   </button>
                   <button
-                    class="skins-segment-btn"
-                    classList={{ active: solid() }}
+                    type="button"
+                    class={`seg-btn ${solid() ? "active" : ""}`}
                     onClick={() => setMode(true)}
                   >
                     Solid Color
                   </button>
                 </div>
               </div>
-            </div>
 
-            {/* Solid Color Mode Settings */}
-            <Show when={solid()}>
-              <div class="cape-solid-settings-card">
-                <div class="cape-solid-header">
-                  <span class="cape-prop-label">Fabric Color</span>
-                  <span class="cape-color-hex">{bg()}</span>
-                </div>
-                <div class="cape-color-row">
-                  <ColorPicker value={bg()} onInput={handleBg} label="Cape colour" />
-                  <div class="cape-color-hint">
-                    Choose a base tint or custom shade. Renders as a clean solid cloth in-game and on your 3D model.
+              {/* Band 2A: Solid Color Mode */}
+              <Show when={solid()}>
+                <div class="cape-band">
+                  <div class="cape-row-head">
+                    <span class="cape-label">Fabric Color</span>
+                    <span class="cape-mono-val">{bg()}</span>
+                  </div>
+                  <div class="cape-color-row">
+                    <ColorPicker value={bg()} onInput={handleBg} label="Cape colour" />
+                    <span class="cape-color-hint">Clean solid cloth across all cape faces.</span>
                   </div>
                 </div>
-              </div>
-            </Show>
+              </Show>
 
-            {/* Image / Animated Mode Controls */}
-            <Show when={!solid()}>
-              {/* Action Toolbar */}
-              <div class="cape-actions-toolbar">
-                <div class="cape-toolbar-left">
-                  <button class="skins-action-btn skins-action-btn--secondary cape-tool-btn" onClick={handleUploadClick}>
-                    <IconUpload />
-                    <span>{hasImage() ? "Replace File" : "Upload File"}</span>
-                  </button>
-                  <button
-                    class="skins-action-btn skins-action-btn--secondary cape-tool-btn"
-                    onClick={rotateQuarter}
-                    disabled={!hasImage()}
-                  >
-                    <IconRotate />
-                    <span>Rotate 90°</span>
-                  </button>
-                  <button
-                    class="skins-action-btn skins-action-btn--secondary cape-tool-btn"
-                    onClick={handleCenter}
-                    disabled={!hasImage()}
-                  >
-                    <span>Center Art</span>
-                  </button>
+              {/* Band 2B: Image / Animated Mode */}
+              <Show when={!solid()}>
+                <div class="cape-band">
+                  <div class="cape-quick-actions">
+                    <button type="button" class="btn btn--sm" onClick={handleUploadClick}>
+                      <IconUpload />
+                      <span>{hasImage() ? "Replace" : "Upload"}</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      onClick={rotateQuarter}
+                      disabled={!hasImage()}
+                    >
+                      <IconRotate />
+                      <span>90°</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      onClick={handleCenter}
+                      disabled={!hasImage()}
+                    >
+                      <span>Center</span>
+                    </button>
+                  </div>
+
+                  {/* Clean Borderless Sliders */}
+                  <div class="cape-slider-row" classList={{ disabled: !hasImage() }}>
+                    <div class="cape-row-head">
+                      <span class="cape-label">Scale</span>
+                      <span class="cape-mono-val">{fmtScale(scale())}×</span>
+                    </div>
+                    <input
+                      type="range"
+                      class="cape-range"
+                      min="0"
+                      max={SCALE_STEPS}
+                      step="1"
+                      value={scaleToPos(scale())}
+                      disabled={!hasImage()}
+                      style={`--slider-pct:${(scaleToPos(scale()) / SCALE_STEPS) * 100}%`}
+                      onInput={(e) => handleScale(posToScale(parseFloat(e.currentTarget.value)))}
+                    />
+                  </div>
+
+                  <div class="cape-slider-row" classList={{ disabled: !hasImage() }}>
+                    <div class="cape-row-head">
+                      <span class="cape-label">Rotation</span>
+                      <span class="cape-mono-val">{Math.round(rot())}°</span>
+                    </div>
+                    <input
+                      type="range"
+                      class="cape-range"
+                      min="0"
+                      max="359"
+                      step="1"
+                      value={rot()}
+                      disabled={!hasImage()}
+                      style={`--slider-pct:${(rot() / 359) * 100}%`}
+                      onInput={(e) => handleRot(snapAngle(parseFloat(e.currentTarget.value)))}
+                    />
+                  </div>
                 </div>
 
-                <div class="cape-toolbar-right">
-                  <div class="cape-res-selector">
-                    <label class="cape-prop-label">Export Resolution</label>
+                <div class="cape-band cape-band--meta">
+                  <div class="cape-kv-row">
+                    <span class="cape-label">Edge Fill</span>
+                    <div class="cape-edge-pick">
+                      <span class="cape-mono-val">{bg()}</span>
+                      <ColorPicker value={bg()} onInput={handleBg} label="Edge fill colour" />
+                    </div>
+                  </div>
+
+                  <div class="cape-kv-row">
+                    <span class="cape-label">Resolution</span>
                     <Dropdown
                       value={String(res())}
                       options={resChoices()}
                       onChange={handleRes}
-                      width="155px"
+                      width="156px"
                       openUp
                     />
                   </div>
                 </div>
-              </div>
+              </Show>
+            </div>
 
-              {/* Sliders Grid */}
-              <div class="cape-sliders-grid">
-                {/* Scale Slider Plate */}
-                <div class="cape-slider-plate" classList={{ disabled: !hasImage() }}>
-                  <div class="cape-slider-header">
-                    <span class="cape-slider-label">Scale Multiplier</span>
-                    <span class="cape-slider-readout">{fmtScale(scale())}×</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max={SCALE_STEPS}
-                    step="1"
-                    value={scaleToPos(scale())}
-                    disabled={!hasImage()}
-                    style={`--slider-pct:${(scaleToPos(scale()) / SCALE_STEPS) * 100}%`}
-                    onInput={(e) => handleScale(posToScale(parseFloat(e.currentTarget.value)))}
-                  />
-                </div>
-
-                {/* Rotation Slider Plate */}
-                <div class="cape-slider-plate" classList={{ disabled: !hasImage() }}>
-                  <div class="cape-slider-header">
-                    <span class="cape-slider-label">Rotation Angle</span>
-                    <span class="cape-slider-readout">{Math.round(rot())}°</span>
-                  </div>
-                  <input
-                    type="range"
-                    min="0"
-                    max="359"
-                    step="1"
-                    value={rot()}
-                    disabled={!hasImage()}
-                    style={`--slider-pct:${(rot() / 359) * 100}%`}
-                    onInput={(e) => handleRot(snapAngle(parseFloat(e.currentTarget.value)))}
-                  />
-                </div>
-              </div>
-            </Show>
-          </div>
-        </div>
-
-        {/* Modal Footer */}
-        <div class="cape-editor-footer">
-          <div class="cape-footer-meta">
-            <Show when={isAnimated() && !solid()}>
-              <span class="skins-animated-badge">Animated</span>
-            </Show>
-            <Show when={solid()}>
-              <span class="cape-format-pill">Solid Color</span>
-            </Show>
-            <span class="cape-format-pill">{res()}× Resolution</span>
-            <Show when={hasImage() && !solid()}>
-              <span class="cape-format-pill">{sourceMime.split("/")[1]?.toUpperCase() ?? "IMG"}</span>
-            </Show>
-          </div>
-
-          <div class="cape-footer-actions">
-            <button class="skins-action-btn skins-action-btn--secondary cape-footer-btn" onClick={props.onClose}>
-              Cancel
-            </button>
-            <button
-              class="skins-action-btn skins-action-btn--primary cape-footer-btn"
-              onClick={handleSave}
-              disabled={(!solid() && !hasImage()) || saving()}
-            >
-              <IconCheck />
-              <span>{saving() ? "Saving…" : "Save Cape"}</span>
-            </button>
-          </div>
+            {/* Pinned Clean Footer */}
+            <div class="cape-editor-footer">
+              <button type="button" class="btn btn--sm" onClick={props.onClose}>
+                Cancel
+              </button>
+              <button
+                type="button"
+                class="btn btn--primary btn--sm"
+                onClick={handleSave}
+                disabled={(!solid() && !hasImage()) || saving()}
+              >
+                <IconCheck />
+                <span>{saving() ? "Saving…" : "Save Cape"}</span>
+              </button>
+            </div>
+          </aside>
         </div>
       </div>
     </div>
