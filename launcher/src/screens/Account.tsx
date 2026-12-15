@@ -47,6 +47,7 @@ import {
   IconMicrosoft,
   IconChevronLeft,
   IconChevronRight,
+  IconSearch,
 } from "../components/Icons";
 import type { MinecraftProfile } from "../ipc/commands";
 import { formatPlaytime } from "../lib/format";
@@ -78,6 +79,16 @@ const Account: Component = () => {
   const [weekOffset, setWeekOffset] = createSignal(0); // 0 = current Mon-Sun week, -1 = last week, etc.
   const [liveSessionSecs, setLiveSessionSecs] = createSignal(0);
   const [liveSessionName, setLiveSessionName] = createSignal<string | null>(null);
+  const [profileQuery, setProfileQuery] = createSignal("");
+
+  // Pin active account first and apply inline filter when 6+ accounts are saved
+  const visibleAccounts = createMemo(() => {
+    const list = [...(accounts() ?? [])];
+    list.sort((a, b) => (a.active === b.active ? 0 : a.active ? -1 : 1));
+    const q = profileQuery().trim().toLowerCase();
+    if (!q || list.length < 6) return list;
+    return list.filter((acc) => acc.name.toLowerCase().includes(q));
+  });
 
   // Poll active running session elapsed time while on Account screen so Today's bar & totals reflect live gameplay
   createEffect(() => {
@@ -623,103 +634,149 @@ const Account: Component = () => {
             </div>
           </Show>
 
-          {/* Section 1: Saved Profiles */}
+          {/* Section 1: Saved Profiles (Unified Obsidian Panel + Bounded Multi-Account Overflow) */}
           <section
-            class="acct-section"
+            class="acct-panel acct-profiles-panel"
             onMouseEnter={() => setLookTarget("top-right")}
           >
-            <div class="acct-section-head">
-              <span class="acct-section-title">
-                Saved Profiles · {(accounts() ?? []).length}
-              </span>
-              <span class="acct-pill">
-                <IconMicrosoft />
-                <span>Microsoft OAuth</span>
-              </span>
+            <div class="acct-panel-head">
+              <div class="acct-panel-title">
+                <IconUser />
+                <span>Saved Profiles</span>
+                <span class="acct-count-pill">{(accounts() ?? []).length}</span>
+              </div>
+
+              <div class="acct-panel-head-right">
+                <Show when={(accounts() ?? []).length >= 6}>
+                  <label class="acct-profile-search">
+                    <IconSearch />
+                    <input
+                      type="text"
+                      value={profileQuery()}
+                      onInput={(e) => setProfileQuery(e.currentTarget.value)}
+                      placeholder="Filter profiles…"
+                      aria-label="Filter saved profiles"
+                    />
+                  </label>
+                </Show>
+
+                <button
+                  type="button"
+                  class="btn btn--sm"
+                  onClick={handleLogin}
+                  disabled={loggingIn()}
+                >
+                  <IconPlus />
+                  <span>{loggingIn() ? "Signing in…" : "Add Account"}</span>
+                </button>
+              </div>
             </div>
 
-            <div class="acct-profiles-grid">
-              <For each={accounts() ?? []}>
-                {(acc: MinecraftProfile) => (
-                  <div
-                    class={`acct-profile-card ${acc.active ? "active" : ""}`}
-                    onClick={() => !acc.active && handleSwitch(acc.id)}
+            <Show
+              when={(accounts() ?? []).length > 0}
+              fallback={
+                <div class="acct-profiles-empty">
+                  <span>No Microsoft accounts linked yet.</span>
+                  <button
+                    type="button"
+                    class="btn btn--primary btn--sm"
+                    onClick={handleLogin}
+                    disabled={loggingIn()}
                   >
-                    <div class="acct-profile-left">
-                      <div class="acct-profile-avatar">
-                        <PlayerHead skinUrl={skinFor(acc)} name={acc.name} size={32} />
-                      </div>
-                      <div class="acct-profile-text">
-                        <div class="acct-profile-name">{acc.name}</div>
-                        <div class="acct-profile-sub">
-                          {acc.active ? `Active · ${totalPlaytime()}` : "Microsoft Account"}
-                        </div>
-                      </div>
+                    <IconMicrosoft />
+                    <span>{loggingIn() ? "Signing in…" : "Sign in with Microsoft"}</span>
+                  </button>
+                </div>
+              }
+            >
+              <div class="acct-profiles-scroll">
+                <Show
+                  when={visibleAccounts().length > 0}
+                  fallback={
+                    <div class="acct-profiles-empty">
+                      <span>No profiles matching “{profileQuery().trim()}”.</span>
                     </div>
-
-                    <div class="acct-profile-right">
-                      <Show
-                        when={isAccountExpired(acc)}
-                        fallback={
-                          <Show when={acc.active}>
-                            <span class="acct-badge">Active</span>
-                          </Show>
-                        }
-                      >
-                        <span class="acct-badge acct-badge--warn tip-below tip-right" data-tip="Session expired">
-                          Expired
-                        </span>
-                      </Show>
-
-                      <Show when={!acc.active}>
-                        <button
-                          type="button"
-                          class="btn btn--sm"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleSwitch(acc.id);
-                          }}
+                  }
+                >
+                  <div
+                    class={`acct-profiles-grid ${visibleAccounts().length === 1 ? "is-single" : ""}`}
+                  >
+                    <For each={visibleAccounts()}>
+                      {(acc: MinecraftProfile) => (
+                        <div
+                          class={`acct-profile-card ${acc.active ? "active" : ""}`}
+                          onClick={() => !acc.active && handleSwitch(acc.id)}
                         >
-                          Switch
-                        </button>
-                      </Show>
+                          <div class="acct-profile-left">
+                            <div class="acct-profile-avatar">
+                              <PlayerHead skinUrl={skinFor(acc)} name={acc.name} size={32} />
+                            </div>
+                            <div class="acct-profile-text">
+                              <div class="acct-profile-name">{acc.name}</div>
+                              <div class="acct-profile-sub">
+                                {isAccountExpired(acc)
+                                  ? "Session expired · Re-sign in"
+                                  : "Microsoft · Java Edition"}
+                              </div>
+                            </div>
+                          </div>
 
-                      <button
-                        type="button"
-                        class="acct-remove-btn tip-below tip-right"
-                        data-tip={`Remove ${acc.name}`}
-                        aria-label={`Remove ${acc.name}`}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleRemove(acc.id);
-                        }}
-                      >
-                        <IconTrash />
-                      </button>
-                    </div>
+                          <div class="acct-profile-right">
+                            <Show
+                              when={isAccountExpired(acc)}
+                              fallback={
+                                <Show when={acc.active}>
+                                  <span class="acct-badge">Active</span>
+                                </Show>
+                              }
+                            >
+                              <span class="acct-badge acct-badge--warn tip-left" data-tip="Session expired">
+                                Expired
+                              </span>
+                            </Show>
+
+                            <Show when={!acc.active}>
+                              <button
+                                type="button"
+                                class="btn btn--sm"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  handleSwitch(acc.id);
+                                }}
+                              >
+                                Switch
+                              </button>
+                            </Show>
+
+                            <button
+                              type="button"
+                              class="acct-remove-btn tip-left"
+                              data-tip={`Remove ${acc.name}`}
+                              aria-label={`Remove ${acc.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemove(acc.id);
+                              }}
+                            >
+                              <IconTrash />
+                            </button>
+                          </div>
+                        </div>
+                      )}
+                    </For>
                   </div>
-                )}
-              </For>
-
-              <button
-                type="button"
-                class="acct-add-card"
-                onClick={handleLogin}
-                disabled={loggingIn()}
-              >
-                <IconPlus />
-                <span>{loggingIn() ? "Signing in via browser…" : "Add Microsoft Account"}</span>
-              </button>
-            </div>
+                </Show>
+              </div>
+            </Show>
           </section>
 
           {/* Section 2: Playtime Activity (Single-Surface 2-Column Split: Telemetry Left | Tight Mon-Sun Histogram Right) */}
           <section
-            class="acct-activity-panel"
+            class="acct-panel acct-activity-panel"
             onMouseEnter={() => setLookTarget("mid-right")}
           >
-            <div class="acct-activity-head">
-              <div class="acct-cloud-title">
+            <div class="acct-panel-head">
+              <div class="acct-panel-title">
                 <IconClock />
                 <span>Playtime Activity</span>
                 <Show when={gameRunning()}>
@@ -860,11 +917,11 @@ const Account: Component = () => {
 
           {/* Section 3: Google Cloud Sync */}
           <section
-            class="acct-cloud-panel"
+            class="acct-panel acct-cloud-panel"
             onMouseEnter={() => setLookTarget("bottom-right")}
           >
-            <div class="acct-cloud-head">
-              <div class="acct-cloud-title">
+            <div class="acct-panel-head">
+              <div class="acct-panel-title">
                 <IconGoogleCloud />
                 <span>Google Cloud Sync</span>
               </div>
@@ -879,96 +936,99 @@ const Account: Component = () => {
               </Show>
             </div>
 
-            <p class="acct-cloud-desc">
-              Sandboxed Drive AppData backup for themes, keybinds, and monotonic playtime—zero telemetry servers.
-            </p>
+            <div class="acct-cloud-body">
+              <div class="acct-cloud-info">
+                <p class="acct-cloud-desc">
+                  Sandboxed Drive AppData backup for themes, keybinds, and monotonic playtime—zero telemetry servers.
+                </p>
+                <div class="acct-cloud-time">
+                  <IconClock />
+                  <span>
+                    {cloudConnected()
+                      ? `Last backup: ${lastBackup() ? formatBackupDate(lastBackup()!) : "Pending first sync"}`
+                      : "Not connected"}
+                  </span>
+                </div>
+              </div>
 
-            <div class="acct-cloud-time">
-              <IconClock />
-              <span>
-                {cloudConnected()
-                  ? `Last backup: ${lastBackup() ? formatBackupDate(lastBackup()!) : "Pending first sync"}`
-                  : "Not connected"}
-              </span>
-            </div>
-
-            <div class="acct-cloud-actions">
-              <Show
-                when={cloudConnected()}
-                fallback={
+              <div class="acct-cloud-actions">
+                <Show
+                  when={cloudConnected()}
+                  fallback={
+                    <Show
+                      when={cloudBusy()}
+                      fallback={
+                        <button
+                          type="button"
+                          class="btn btn--primary btn--sm"
+                          onClick={handleConnectGoogle}
+                        >
+                          <IconGoogleCloud />
+                          <span>Connect Google Drive</span>
+                        </button>
+                      }
+                    >
+                      <button
+                        type="button"
+                        class="btn btn--sm"
+                        onClick={handleCancelGoogle}
+                      >
+                        Cancel Authorization
+                      </button>
+                    </Show>
+                  }
+                >
                   <Show
                     when={cloudBusy()}
                     fallback={
-                      <button
-                        type="button"
-                        class="btn btn--primary btn--sm"
-                        onClick={handleConnectGoogle}
-                      >
-                        <IconGoogleCloud />
-                        <span>Connect Google Drive</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          class="btn btn--sm"
+                          onClick={handleSyncCloudNow}
+                        >
+                          <IconRefresh />
+                          <span>Sync Now</span>
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn--sm tip-below"
+                          onClick={handleSignOutGoogle}
+                          data-tip="Sign out locally"
+                        >
+                          Sign Out
+                        </button>
+                        <button
+                          type="button"
+                          class="btn btn--danger btn--sm tip-below tip-right"
+                          onClick={handleDisconnectGoogle}
+                          data-tip="Revoke & unlink Google account"
+                        >
+                          Disconnect
+                        </button>
+                      </>
                     }
                   >
+                    <button type="button" class="btn btn--sm" disabled>
+                      <span class="icon-spin" style="display: inline-flex;">
+                        <IconRefresh />
+                      </span>
+                      <span>Working…</span>
+                    </button>
                     <button
                       type="button"
                       class="btn btn--sm"
                       onClick={handleCancelGoogle}
                     >
-                      Cancel Authorization
+                      Cancel
                     </button>
                   </Show>
-                }
-              >
-                <Show
-                  when={cloudBusy()}
-                  fallback={
-                    <>
-                      <button
-                        type="button"
-                        class="btn btn--sm"
-                        onClick={handleSyncCloudNow}
-                      >
-                        <IconRefresh />
-                        <span>Sync Now</span>
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn--sm tip-below"
-                        onClick={handleSignOutGoogle}
-                        data-tip="Sign out locally"
-                      >
-                        Sign Out
-                      </button>
-                      <button
-                        type="button"
-                        class="btn btn--danger btn--sm tip-below tip-right"
-                        onClick={handleDisconnectGoogle}
-                        data-tip="Revoke & unlink Google account"
-                      >
-                        Disconnect
-                      </button>
-                    </>
-                  }
-                >
-                  <button type="button" class="btn btn--sm" disabled>
-                    <span class="icon-spin" style="display: inline-flex;">
-                      <IconRefresh />
-                    </span>
-                    <span>Working…</span>
-                  </button>
-                  <button
-                    type="button"
-                    class="btn btn--sm"
-                    onClick={handleCancelGoogle}
-                  >
-                    Cancel
-                  </button>
                 </Show>
-              </Show>
+              </div>
             </div>
           </section>
 
-          {/* Quiet Security Trust Strip */}
+          {/* Quiet Security Footnote */}
           <div class="acct-trust-strip">
             <span class="acct-trust-item">
               <span class="acct-trust-dot" />
