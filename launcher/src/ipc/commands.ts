@@ -924,16 +924,25 @@ export const syncCraftySkins = () =>
   invoke<CraftySyncResult>("sync_crafty_skins");
 
 // Custom capes (local, display-only — never sent to Mojang).
-export const listCustomCapes = () => invoke<CustomCape[]>("list_custom_capes");
-export const saveCustomCape = (
+export const getCachedCustomCapes = (): CustomCape[] | undefined => {
+  const hit = _ipcCache.get("list_custom_capes");
+  return hit && hit.expiresAt > Date.now() ? (hit.value as CustomCape[]) : undefined;
+};
+export const listCustomCapes = (force = false) => {
+  if (force) invalidateIpcCache("list_custom_capes");
+  return cachedInvoke("list_custom_capes", META_TTL_MS, () =>
+    invoke<CustomCape[]>("list_custom_capes"),
+  );
+};
+export const saveCustomCape = async (
   id: string | null,
   name: string,
   texturePng: Uint8Array | number[] | string,
   sourceBytes: Uint8Array | number[] | string,
   sourceMime: string,
   transform: CapeTransform,
-) =>
-  invoke<CustomCape>("save_custom_cape", {
+) => {
+  const saved = await invoke<CustomCape>("save_custom_cape", {
     id,
     name,
     texturePngBase64: toBase64String(texturePng),
@@ -941,8 +950,13 @@ export const saveCustomCape = (
     sourceMime,
     transform,
   });
-export const removeCustomCape = (id: string) =>
-  invoke<void>("remove_custom_cape", { id });
+  invalidateIpcCache("list_custom_capes");
+  return saved;
+};
+export const removeCustomCape = async (id: string) => {
+  await invoke<void>("remove_custom_cape", { id });
+  invalidateIpcCache("list_custom_capes");
+};
 /** Fetch a custom cape's original uploaded image (data URL) for re-editing.
  *  Kept separate from listCustomCapes so the library doesn't inline every
  *  source image (each up to 8 MB) into memory at once. */

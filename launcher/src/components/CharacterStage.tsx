@@ -13,7 +13,15 @@ import {
   activeCape,
 } from "../App";
 import { getSkinProfile, readCustomCapeSource, type CustomCape } from "../ipc/commands";
-import { CapeAnimator, clampRes, clampScale, clampRot } from "../lib/cape";
+import {
+  CapeAnimator,
+  CapeCacheHandle,
+  acquireCapeHandle,
+  peekCapeHandle,
+  clampRes,
+  clampScale,
+  clampRot,
+} from "../lib/cape";
 import { normalizeHex } from "../lib/color";
 
 export type CharacterLookTarget =
@@ -46,6 +54,7 @@ const CharacterStage: Component<Props> = (props) => {
     typeof document !== "undefined" ? document.hasFocus() : true
   );
   let capeAnimator: CapeAnimator | undefined;
+  let capeHandle: CapeCacheHandle | null = null;
   let animatorCapeId: string | null = null;
 
   const ensureAnimator = (): CapeAnimator => {
@@ -70,13 +79,33 @@ const CharacterStage: Component<Props> = (props) => {
 
   const startCapeAnimation = async (cape: CustomCape) => {
     animatorCapeId = cape.id;
+    // Fast path: already decoded in the shared cape cache → paint synchronously on frame 0 (0ms).
+    const hit = peekCapeHandle(cape.id);
+    if (hit) {
+      capeHandle?.release();
+      capeHandle = hit;
+      ensureAnimator().startWithSource(hit.asset.frameSrc, false);
+      return;
+    }
+
+    // Cold path: immediately show the baked poster PNG so the character is never capeless
+    // while the source image fetches and decodes frame 0.
     try {
-      const src = await readCustomCapeSource(cape.id);
-      if (animatorCapeId !== cape.id || !viewer) return;
-      const anim = ensureAnimator();
-      if (anim) {
-        await anim.start(src);
+      const r = viewer?.loadCape(cape.texture, { backEquipment: "cape" }) as
+        | Promise<unknown>
+        | undefined;
+      if (r && typeof r.then === "function") r.catch(() => {});
+    } catch {}
+
+    try {
+      const handle = await acquireCapeHandle(cape.id, () => readCustomCapeSource(cape.id));
+      if (animatorCapeId !== cape.id || !viewer) {
+        handle.release();
+        return;
       }
+      capeHandle?.release();
+      capeHandle = handle;
+      ensureAnimator().startWithSource(handle.asset.frameSrc, false);
     } catch (e) {
       console.error("CharacterStage animated cape failed, falling back to static frame:", e);
       try {
@@ -87,6 +116,8 @@ const CharacterStage: Component<Props> = (props) => {
 
   const stopCapeAnimation = () => {
     capeAnimator?.stop();
+    capeHandle?.release();
+    capeHandle = null;
     animatorCapeId = null;
   };
 
@@ -359,9 +390,8 @@ const CharacterStage: Component<Props> = (props) => {
     if (viewer.animation) {
       viewer.animation.paused = shouldPause;
     }
-    if (shouldPause) {
-      stopCapeAnimation();
-    } else {
+    capeAnimator?.setPaused(shouldPause);
+    if (!shouldPause) {
       const cape = activeCape();
       if (cape?.type === "custom" && cape.customCape?.transform?.animated && animatorCapeId !== cape.id) {
         startCapeAnimation(cape.customCape);

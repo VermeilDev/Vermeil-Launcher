@@ -482,11 +482,20 @@ export class FrameSource {
   private total = 0;
   private still: HTMLImageElement | null = null;
   private readonly startTs = performance.now();
+  private disposed = false;
+  private decodeRestPromise: Promise<void> | null = null;
 
   static async load(dataUrl: string): Promise<FrameSource> {
     const s = new FrameSource();
     await s.init(dataUrl);
     return s;
+  }
+
+  /** Resolves once all frames have finished decoding (instant for static or already-decoded sources). */
+  async ready(): Promise<void> {
+    if (this.decodeRestPromise) {
+      await this.decodeRestPromise;
+    }
   }
 
   private async init(dataUrl: string): Promise<void> {
@@ -497,14 +506,14 @@ export class FrameSource {
         // APNG needs the dedicated mime to expose its frames; a plain
         // "image/png" decodes as a single frame.
         const isApng = bytes[0] === 0x89 && bytes[1] === 0x50 && findAscii(bytes, "acTL", 8, 8192) >= 0;
-        await this.decodeAll(decoderCtor as ImageDecoderCtor, bytes, isApng ? "image/apng" : mime);
+        await this.decodeProgressive(decoderCtor as ImageDecoderCtor, bytes, isApng ? "image/apng" : mime);
       } catch {
         this.disposeFrames(); // decoder failed — fall through to a still frame
       }
     }
     // No WebCodecs frames (absent or failed) but the source is an animated GIF:
     // decode it with the pure-JS fallback so it still animates on WebKitGTK.
-    if (this.frames.length <= 1 && isGif(bytes) && detectAnimated(bytes)) {
+    if (!this.animated && isGif(bytes) && detectAnimated(bytes)) {
       this.disposeFrames();
       try {
         this.decodeGif(bytes);
@@ -512,7 +521,7 @@ export class FrameSource {
         this.disposeFrames(); // malformed GIF — fall through to a still frame
       }
     }
-    if (this.frames.length > 1) {
+    if (this.frames.length > 0 && (this.animated || this.frames.length > 1)) {
       this.animated = true;
       // VideoFrame exposes display{Width,Height}; a canvas frame uses {width,height}.
       const f0 = this.frames[0] as unknown as { displayWidth?: number; displayHeight?: number; width: number; height: number };
@@ -528,23 +537,71 @@ export class FrameSource {
     this.height = img.naturalHeight;
   }
 
-  private async decodeAll(
+  /**
+   * Decode frame 0 immediately so the first paint happens in ~10–15ms, then
+   * progressively decode frames 1..count-1 in the background without blocking.
+   */
+  private async decodeProgressive(
     Ctor: ImageDecoderCtor,
     bytes: Uint8Array,
     type: string,
   ): Promise<void> {
     const decoder = new Ctor({ data: bytes, type });
-    await decoder.tracks.ready;
-    const count = Math.min(decoder.tracks.selectedTrack?.frameCount ?? 1, MAX_FRAMES);
-    for (let i = 0; i < count; i++) {
-      const { image } = await decoder.decode({ frameIndex: i });
-      this.frames.push(image);
-      const us = (image as unknown as { duration: number | null }).duration;
-      const ms = us ? us / 1000 : 100;
-      this.durations.push(ms > 0 ? ms : 100);
+    try {
+      await decoder.tracks.ready;
+      const count = Math.min(decoder.tracks.selectedTrack?.frameCount ?? 1, MAX_FRAMES);
+      if (count <= 1) {
+        decoder.close();
+        return;
+      }
+
+      const { image: first } = await decoder.decode({ frameIndex: 0 });
+      if (this.disposed) {
+        (first as unknown as { close?: () => void }).close?.();
+        decoder.close();
+        return;
+      }
+      const us0 = (first as unknown as { duration: number | null }).duration;
+      const ms0 = us0 && us0 > 0 ? us0 / 1000 : 100;
+      this.frames.push(first);
+      this.durations.push(ms0);
+      this.total = ms0;
+      this.animated = true;
+
+      this.decodeRestPromise = (async () => {
+        try {
+          for (let i = 1; i < count; i++) {
+            if (this.disposed) break;
+            const { image } = await decoder.decode({ frameIndex: i });
+            if (this.disposed) {
+              (image as unknown as { close?: () => void }).close?.();
+              break;
+            }
+            const us = (image as unknown as { duration: number | null }).duration;
+            const ms = us && us > 0 ? us / 1000 : 100;
+            this.frames.push(image);
+            this.durations.push(ms);
+            this.total += ms;
+          }
+        } catch {
+          // Keep any frames decoded so far.
+        } finally {
+          try {
+            decoder.close();
+          } catch {
+            // already closed
+          }
+          this.decodeRestPromise = null;
+        }
+      })();
+    } catch (e) {
+      try {
+        decoder.close();
+      } catch {
+        // already closed
+      }
+      throw e;
     }
-    this.total = this.durations.reduce((a, b) => a + b, 0);
-    decoder.close();
   }
 
   /**
@@ -618,17 +675,18 @@ export class FrameSource {
       }
       return this.frames[this.frames.length - 1];
     }
+    if (this.frames.length === 1) return this.frames[0];
     return this.still as CanvasImageSource;
   }
 
   /** Number of discrete frames (1 for a static or undecodable-animated source). */
   get frameCount(): number {
-    return this.frames.length > 1 ? this.frames.length : 1;
+    return this.frames.length > 0 ? this.frames.length : 1;
   }
 
   /** The i-th frame (clamped), or the still image for a static source. */
   frameAt(i: number): CanvasImageSource {
-    if (this.frames.length > 1) {
+    if (this.frames.length > 0) {
       return this.frames[Math.max(0, Math.min(i, this.frames.length - 1))];
     }
     return this.still as CanvasImageSource;
@@ -650,8 +708,158 @@ export class FrameSource {
   }
 
   dispose(): void {
+    this.disposed = true;
     this.disposeFrames();
     this.still = null;
+  }
+}
+
+// ─── Shared decoded custom cape cache (bounded LRU + refcounted handles) ────
+
+export interface CachedCapeAsset {
+  sourceUrl: string;
+  frameSrc: FrameSource;
+  /** Lazily populated raw bytes for re-saving without re-running atob() on open. */
+  sourceBytes?: Uint8Array;
+  sourceMime?: string;
+}
+
+export interface CapeCacheHandle {
+  readonly capeId: string;
+  readonly asset: CachedCapeAsset;
+  release: () => void;
+}
+
+interface CacheSlot {
+  asset: CachedCapeAsset;
+  refs: number;
+  evicted: boolean;
+}
+
+const MAX_CAPE_CACHE = 4;
+const capeAssetCache = new Map<string, CacheSlot>();
+const capeAssetInflight = new Map<string, Promise<CacheSlot>>();
+
+function makeCapeHandle(capeId: string, slot: CacheSlot): CapeCacheHandle {
+  slot.refs++;
+  let released = false;
+  return {
+    capeId,
+    asset: slot.asset,
+    release: () => {
+      if (released) return;
+      released = true;
+      slot.refs = Math.max(0, slot.refs - 1);
+      if (slot.evicted && slot.refs === 0) {
+        slot.asset.frameSrc.dispose();
+      }
+    },
+  };
+}
+
+function evictSlot(slot: CacheSlot): void {
+  slot.evicted = true;
+  if (slot.refs === 0) {
+    slot.asset.frameSrc.dispose();
+  }
+}
+
+function enforceCapeCacheLimit(): void {
+  while (capeAssetCache.size > MAX_CAPE_CACHE) {
+    const oldestKey = capeAssetCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldest = capeAssetCache.get(oldestKey)!;
+    capeAssetCache.delete(oldestKey);
+    evictSlot(oldest);
+  }
+}
+
+/** Synchronous 0ms cache lookup for an already-decoded custom cape. */
+export function peekCapeHandle(capeId: string): CapeCacheHandle | undefined {
+  const slot = capeAssetCache.get(capeId);
+  if (!slot) return undefined;
+  // Touch LRU order
+  capeAssetCache.delete(capeId);
+  capeAssetCache.set(capeId, slot);
+  return makeCapeHandle(capeId, slot);
+}
+
+/**
+ * Fetch and decode a custom cape once, sharing the decoded FrameSource across
+ * Home, Account, Skins, Cape Studio, and in-game strip baking.
+ */
+export async function acquireCapeHandle(
+  capeId: string,
+  fetcher: () => Promise<string>,
+): Promise<CapeCacheHandle> {
+  const hit = peekCapeHandle(capeId);
+  if (hit) return hit;
+
+  let pending = capeAssetInflight.get(capeId);
+  if (!pending) {
+    pending = (async () => {
+      const sourceUrl = await fetcher();
+      const frameSrc = await FrameSource.load(sourceUrl);
+      const semi = sourceUrl.indexOf(";");
+      const sourceMime = semi > 5 ? sourceUrl.slice(5, semi) : "image/png";
+      const slot: CacheSlot = {
+        asset: { sourceUrl, frameSrc, sourceMime },
+        refs: 0,
+        evicted: false,
+      };
+      const prev = capeAssetCache.get(capeId);
+      if (prev) evictSlot(prev);
+      capeAssetCache.set(capeId, slot);
+      enforceCapeCacheLimit();
+      return slot;
+    })();
+    capeAssetInflight.set(capeId, pending);
+    pending.finally(() => {
+      if (capeAssetInflight.get(capeId) === pending) {
+        capeAssetInflight.delete(capeId);
+      }
+    });
+  }
+
+  const slot = await pending;
+  return makeCapeHandle(capeId, slot);
+}
+
+/** Seed the cache with an already-decoded FrameSource (e.g. straight from Cape Studio save). */
+export function seedCachedCape(
+  capeId: string,
+  sourceUrl: string,
+  frameSrc: FrameSource,
+  sourceBytes?: Uint8Array,
+  sourceMime?: string,
+): void {
+  const prev = capeAssetCache.get(capeId);
+  if (prev) {
+    if (prev.asset.frameSrc === frameSrc) {
+      prev.asset.sourceUrl = sourceUrl;
+      if (sourceBytes) prev.asset.sourceBytes = sourceBytes;
+      if (sourceMime) prev.asset.sourceMime = sourceMime;
+      capeAssetCache.delete(capeId);
+      capeAssetCache.set(capeId, prev);
+      return;
+    }
+    capeAssetCache.delete(capeId);
+    evictSlot(prev);
+  }
+  capeAssetCache.set(capeId, {
+    asset: { sourceUrl, frameSrc, sourceBytes, sourceMime },
+    refs: 0,
+    evicted: false,
+  });
+  enforceCapeCacheLimit();
+}
+
+/** Remove a custom cape from the decoded cache (disposes safely once no viewer holds it). */
+export function invalidateCachedCape(capeId: string): void {
+  const slot = capeAssetCache.get(capeId);
+  if (slot) {
+    capeAssetCache.delete(capeId);
+    evictSlot(slot);
   }
 }
 
@@ -710,6 +918,8 @@ export function uploadCapeCanvas(
  */
 export class CapeAnimator {
   private src: FrameSource | null = null;
+  private ownsSource = true;
+  private paused = false;
   private raf = 0;
   private last = 0;
   private lastFrame: CanvasImageSource | null = null;
@@ -724,9 +934,35 @@ export class CapeAnimator {
   async start(sourceDataUrl: string): Promise<void> {
     this.stop();
     const src = await FrameSource.load(sourceDataUrl);
+    this.startWithSource(src, true);
+  }
+
+  /** Synchronously start animating from an already-loaded (e.g. cached) FrameSource. */
+  startWithSource(src: FrameSource, ownsSource = false): void {
+    this.stop();
     this.src = src;
-    this.render(true); // paint the first frame immediately
+    this.ownsSource = ownsSource;
+    this.render(true); // paint the first frame immediately (0ms)
     if (!src.animated) return; // static fallback — no loop needed
+    if (!this.paused) this.scheduleLoop();
+  }
+
+  /** Pause or resume the animation loop without discarding the decoded source. */
+  setPaused(paused: boolean): void {
+    if (this.paused === paused) return;
+    this.paused = paused;
+    if (paused) {
+      if (this.raf) {
+        cancelAnimationFrame(this.raf);
+        this.raf = 0;
+      }
+    } else if (this.src?.animated && !this.raf) {
+      this.render(true);
+      this.scheduleLoop();
+    }
+  }
+
+  private scheduleLoop(): void {
     const tick = (ts: number) => {
       this.raf = requestAnimationFrame(tick);
       if (ts - this.last < 1000 / ANIM_FPS) return;
@@ -751,14 +987,17 @@ export class CapeAnimator {
     }
   }
 
-  /** Stop the loop and release decoded frames. */
+  /** Stop the loop and release decoded frames (only if owned by this animator). */
   stop(): void {
     if (this.raf) {
       cancelAnimationFrame(this.raf);
       this.raf = 0;
     }
     this.lastFrame = null;
-    this.src?.dispose();
+    if (this.ownsSource) {
+      this.src?.dispose();
+    }
     this.src = null;
+    this.ownsSource = true;
   }
 }

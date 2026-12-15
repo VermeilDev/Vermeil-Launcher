@@ -18,6 +18,11 @@ import {
   bakeCape,
   drawPlacedImage,
   FrameSource,
+  CapeCacheHandle,
+  peekCapeHandle,
+  acquireCapeHandle,
+  seedCachedCape,
+  invalidateCachedCape,
   ANIMATED_MAX_RES,
   SCALE_STEPS,
   posToScale,
@@ -109,6 +114,7 @@ function makeSolidSourcePng(color: string): Uint8Array {
 }
 
 const CustomCapeEditor: Component<Props> = (props) => {
+  const isEditingImage = Boolean(props.editing && !props.editing.transform.solid);
   const [name, setName] = createSignal(props.editing?.name ?? "Custom Cape");
   // Normalized on load: a stored transform is an opaque blob to the backend, and
   // canvas `fillStyle` silently ignores an invalid colour (keeping whatever was
@@ -121,11 +127,14 @@ const CustomCapeEditor: Component<Props> = (props) => {
   // Clockwise rotation of the placed image, in degrees.
   const [rot, setRot] = createSignal<number>(clampRot(props.editing?.transform.rot));
   const [res, setRes] = createSignal<number>(clampRes(props.editing?.transform.res));
-  const [hasImage, setHasImage] = createSignal(false);
+  const [hasImage, setHasImage] = createSignal(isEditingImage);
+  const [sourceReady, setSourceReady] = createSignal(!isEditingImage);
   const [saving, setSaving] = createSignal(false);
   // Whether the loaded source is an animated GIF / APNG / WebP — drives a live
   // frame loop instead of a one-shot bake.
-  const [isAnimated, setIsAnimated] = createSignal(false);
+  const [isAnimated, setIsAnimated] = createSignal(
+    Boolean(isEditingImage && props.editing?.transform.animated),
+  );
 
   // Animated capes are capped at ANIMATED_MAX_RES to bound the decoded texture
   // size (memory). Only offer the allowed multipliers for animated sources, and
@@ -148,8 +157,12 @@ const CustomCapeEditor: Component<Props> = (props) => {
   let baseDh = PANEL.h;
 
   let frameSrc: FrameSource | null = null;
+  let capeHandle: CapeCacheHandle | null = null;
+  let ownsFrameSrc = false;
+  let sourceUrl: string | null = null;
   let sourceBytes: Uint8Array | null = null;
   let sourceMime = "image/png";
+  let disposed = false;
 
   let workspaceCanvas: HTMLCanvasElement | undefined;
   let previewCanvas: HTMLCanvasElement | undefined;
@@ -317,14 +330,35 @@ const CustomCapeEditor: Component<Props> = (props) => {
 
   const handleUploadClick = () => fileInput?.click();
 
-  const loadImageFromDataUrl = async (dataUrl: string): Promise<void> => {
-    // FrameSource decodes animated formats into discrete frames (reliable on
-    // WebView2) or wraps a still image. Dispose the previous one first.
-    frameSrc?.dispose();
-    frameSrc = await FrameSource.load(dataUrl);
-    const fit = computeBaseFit(frameSrc.width, frameSrc.height);
+  const releaseCurrentSource = () => {
+    if (capeHandle) {
+      capeHandle.release();
+      capeHandle = null;
+    } else if (ownsFrameSrc) {
+      frameSrc?.dispose();
+    }
+    frameSrc = null;
+    ownsFrameSrc = false;
+  };
+
+  const attachFrameSource = (src: FrameSource) => {
+    frameSrc = src;
+    const fit = computeBaseFit(src.width, src.height);
     baseDw = fit.baseDw;
     baseDh = fit.baseDh;
+  };
+
+  const loadImageFromDataUrl = async (dataUrl: string): Promise<void> => {
+    // FrameSource decodes animated formats into discrete frames (reliable on
+    // WebView2) or wraps a still image. Release any previous source first.
+    const next = await FrameSource.load(dataUrl);
+    if (disposed) {
+      next.dispose();
+      return;
+    }
+    releaseCurrentSource();
+    ownsFrameSrc = true;
+    attachFrameSource(next);
   };
 
   const handleFileSelected = async (e: Event) => {
@@ -334,8 +368,8 @@ const CustomCapeEditor: Component<Props> = (props) => {
     if (!file) return;
     try {
       const buf = await file.arrayBuffer();
-      sourceBytes = new Uint8Array(buf);
-      sourceMime = file.type || "image/png";
+      const nextBytes = new Uint8Array(buf);
+      const nextMime = file.type || "image/png";
       const reader = new FileReader();
       const dataUrl: string = await new Promise((res, rej) => {
         reader.onload = () => res(reader.result as string);
@@ -343,12 +377,17 @@ const CustomCapeEditor: Component<Props> = (props) => {
         reader.readAsDataURL(file);
       });
       await loadImageFromDataUrl(dataUrl);
+      if (disposed) return;
+      sourceUrl = dataUrl;
+      sourceBytes = nextBytes;
+      sourceMime = nextMime;
       // Reset position/scale to a centred fit for the new image.
       dx = (PANEL.w - baseDw) / 2;
       dy = (PANEL.h - baseDh) / 2;
       setScale(1);
       setRot(0);
       setHasImage(true);
+      setSourceReady(true);
       // Drive a live frame loop for animated sources; a static one bakes once.
       const animated = frameSrc?.animated ?? false;
       setIsAnimated(animated);
@@ -444,7 +483,7 @@ const CustomCapeEditor: Component<Props> = (props) => {
   // ─── Save ───
 
   const handleSave = async () => {
-    if (!solid() && (!frameSrc || !sourceBytes)) {
+    if (!solid() && (!frameSrc || (!sourceBytes && !sourceUrl))) {
       showToast({ title: "Add an image first", type: "info" });
       return;
     }
@@ -454,10 +493,18 @@ const CustomCapeEditor: Component<Props> = (props) => {
       return;
     }
     const baked = cv.toDataURL("image/png");
+    // Decode raw source bytes lazily on Save (never on modal open) so opening
+    // Cape Studio stays instantaneous even for multi-megabyte GIFs.
+    let resolvedSourceBytes = sourceBytes;
+    if (!solid() && !resolvedSourceBytes && sourceUrl) {
+      resolvedSourceBytes = dataUrlToBytes(sourceUrl);
+      sourceBytes = resolvedSourceBytes;
+      if (capeHandle) capeHandle.asset.sourceBytes = resolvedSourceBytes;
+    }
     // Solid capes have no uploaded image — store a 1×1 colour swatch as the
     // source so the backend round-trips something; re-edit reads the colour
     // from the transform.
-    const srcBytes = solid() ? makeSolidSourcePng(bg()) : sourceBytes!;
+    const srcBytes = solid() ? makeSolidSourcePng(bg()) : resolvedSourceBytes!;
     const srcMime = solid() ? "image/png" : sourceMime;
     setSaving(true);
     try {
@@ -479,6 +526,18 @@ const CustomCapeEditor: Component<Props> = (props) => {
         srcMime,
         transform,
       );
+      if (solid()) {
+        invalidateCachedCape(cape.id);
+      } else if (frameSrc && sourceUrl) {
+        if (ownsFrameSrc) {
+          // Hand ownership of our freshly decoded FrameSource directly to the
+          // shared cache so Skins and in-game baking reuse it in 0ms.
+          seedCachedCape(cape.id, sourceUrl, frameSrc, srcBytes, srcMime);
+          ownsFrameSrc = false;
+        } else if (capeHandle && capeHandle.capeId !== cape.id) {
+          seedCachedCape(cape.id, sourceUrl, frameSrc, srcBytes, srcMime);
+        }
+      }
       showToast({ title: "Cape saved", message: cape.name, type: "success" });
       props.onSaved(cape);
       props.onClose();
@@ -510,30 +569,74 @@ const CustomCapeEditor: Component<Props> = (props) => {
       }
     }
 
-    // Re-editing: pull the stored source image on demand (it isn't inlined in
-    // the cape list) and reapply the saved transform. Solid capes have no real
-    // image — just restore the colour/mode from the transform.
+    // Re-editing: check the shared decoded cape cache synchronously first (0ms
+    // open for the active cape). On a cold miss, show the baked poster on the
+    // 3D preview right away and decode progressively from frame 0.
     if (props.editing) {
       if (props.editing.transform.solid) {
         setSolid(true);
-      } else {
+        setSourceReady(true);
+        redrawWorkspace();
+        updatePreview();
+        return;
+      }
+
+      const applyCachedHandle = (handle: CapeCacheHandle) => {
+        releaseCurrentSource();
+        capeHandle = handle;
+        ownsFrameSrc = false;
+        attachFrameSource(handle.asset.frameSrc);
+        sourceUrl = handle.asset.sourceUrl;
+        sourceBytes = handle.asset.sourceBytes ?? null;
+        sourceMime = handle.asset.sourceMime ?? "image/png";
+        const animated = handle.asset.frameSrc.animated;
+        setIsAnimated(animated);
+        if (animated) startAnim();
+        setHasImage(true);
+        setSourceReady(true);
+        lastAnimFrame = frameSrc ? frameSrc.current() : null;
+        redrawWorkspace();
+        updatePreview();
+      };
+
+      const hit = peekCapeHandle(props.editing.id);
+      if (hit) {
+        applyCachedHandle(hit);
+        return;
+      }
+
+      // Cold path: paint clean 2D workspace + baked 3D cape immediately so
+      // neither panel looks blank while the source fetches.
+      redrawWorkspace();
+      if (viewer && props.editing.texture) {
         try {
-          const sourceUrl = await readCustomCapeSource(props.editing.id);
-          await loadImageFromDataUrl(sourceUrl);
-          // computeBaseFit set baseDw/baseDh; the stored dx/dy/scale are in the
-          // same panel-texel space so they reapply directly.
-          sourceBytes = dataUrlToBytes(sourceUrl);
-          sourceMime = sourceUrl.slice(5, sourceUrl.indexOf(";"));
-          const animated = frameSrc?.animated ?? false;
-          setIsAnimated(animated);
-          if (animated) startAnim();
-          setHasImage(true);
-        } catch (e) {
+          const r = viewer.loadCape(props.editing.texture, { backEquipment: "cape" }) as unknown as
+            | Promise<unknown>
+            | undefined;
+          if (r && typeof r.then === "function") r.catch(() => {});
+        } catch {}
+      }
+
+      try {
+        const handle = await acquireCapeHandle(props.editing.id, () =>
+          readCustomCapeSource(props.editing!.id),
+        );
+        if (disposed) {
+          handle.release();
+          return;
+        }
+        applyCachedHandle(handle);
+      } catch (e) {
+        if (!disposed) {
+          setHasImage(false);
+          setSourceReady(false);
           console.error("Failed to load cape for editing:", e);
           showToast({ title: "Couldn't load cape for editing", message: String(e), type: "error" });
         }
       }
+      return;
     }
+
     refresh();
   });
 
@@ -550,12 +653,13 @@ const CustomCapeEditor: Component<Props> = (props) => {
   window.addEventListener("keydown", onKeyDown, true);
 
   onCleanup(() => {
+    disposed = true;
     window.removeEventListener("keydown", onKeyDown, true);
     window.removeEventListener("pointermove", onPointerMove);
     window.removeEventListener("pointerup", onPointerUp);
     if (previewRaf) cancelAnimationFrame(previewRaf);
     stopAnim();
-    frameSrc?.dispose();
+    releaseCurrentSource();
     viewer?.dispose();
     viewer = undefined;
   });
@@ -782,7 +886,7 @@ const CustomCapeEditor: Component<Props> = (props) => {
                 type="button"
                 class="btn btn--primary btn--sm"
                 onClick={handleSave}
-                disabled={(!solid() && !hasImage()) || saving()}
+                disabled={(!solid() && (!hasImage() || !sourceReady())) || saving()}
               >
                 <IconCheck />
                 <span>{saving() ? "Saving…" : "Save Cape"}</span>

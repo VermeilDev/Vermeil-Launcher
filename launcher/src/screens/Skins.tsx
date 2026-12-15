@@ -15,6 +15,7 @@ import {
   removeLocalSkin,
   syncCraftySkins,
   listCustomCapes,
+  getCachedCustomCapes,
   removeCustomCape,
   readCustomCapeSource,
   setIngameCape,
@@ -22,6 +23,7 @@ import {
   clearIngameCape,
   getIngameCape,
   startMsLogin,
+  invalidateIpcCache,
   PlayerProfile,
   LocalSkin,
   CustomCape,
@@ -54,7 +56,10 @@ import SkinAvatar from "../components/SkinAvatar";
 import CustomCapeEditor from "../modals/CustomCapeEditor";
 import {
   CapeAnimator,
-  FrameSource,
+  CapeCacheHandle,
+  acquireCapeHandle,
+  peekCapeHandle,
+  invalidateCachedCape,
   bakeModCapeStrip,
   clampRes,
   clampScale,
@@ -294,16 +299,31 @@ const Skins: Component = () => {
   const isCapeOnCooldown = () => Date.now() < capeCooldownUntil();
   const [showElytra, setShowElytra] = createSignal(false);
 
+  // Sync module-scope custom cape selection from the already-loaded global
+  // `activeCape()` before effects run, so entering Skins after startup never
+  // waits on `getIngameCape()` before knowing a custom cape is equipped.
+  const initialGlobalCape = activeCape();
+  if (!ingameStateLoaded && initialGlobalCape?.type === "custom") {
+    setActiveCustomCapeId(initialGlobalCape.id);
+    setIngameCapeId(initialGlobalCape.id);
+    setIngameEnabled(true);
+  }
+
   // Local custom capes (display-only — never sent to Mojang). `activeCustomCapeId`
   // is the cape currently shown on the model; when set it overrides the Mojang
   // cape in the display effect. Selecting a Mojang cape or "No cape" clears it.
-  const [customCapes, { refetch: refetchCustomCapes }] = createResource<CustomCape[]>(async () => {
-    try {
-      return await listCustomCapes();
-    } catch {
-      return [];
-    }
-  });
+  // Seeded synchronously from the IPC cache when warm so the active cape and
+  // locker tiles are ready on frame 0 with zero loading flicker.
+  const [customCapes, { refetch: refetchCustomCapes }] = createResource<CustomCape[]>(
+    async () => {
+      try {
+        return await listCustomCapes();
+      } catch {
+        return [];
+      }
+    },
+    { initialValue: getCachedCustomCapes() },
+  );
   const [showCapeEditor, setShowCapeEditor] = createSignal(false);
   const [editingCape, setEditingCape] = createSignal<CustomCape | null>(null);
   // In-game cape (companion mod): `ingameCapeId`/`ingameEnabled` are module-scope
@@ -481,12 +501,22 @@ const Skins: Component = () => {
   // so the display effect can re-run (e.g. on elytra toggle) without restarting
   // it. `getParams` reads the live transform + elytra each frame.
   let capeAnimator: CapeAnimator | undefined;
+  let capeHandle: CapeCacheHandle | null = null;
   let animatorCapeId: string | null = null;
+
+  const resolveCustomCape = (id: string | null): CustomCape | undefined => {
+    if (!id) return undefined;
+    const fromList = (customCapes() ?? []).find((c) => c.id === id);
+    if (fromList) return fromList;
+    const global = activeCape();
+    if (global?.type === "custom" && global.id === id) return global.customCape;
+    return undefined;
+  };
 
   const ensureAnimator = (): CapeAnimator => {
     if (!capeAnimator) {
       capeAnimator = new CapeAnimator(viewer!, () => {
-        const live = (customCapes() ?? []).find((c) => c.id === animatorCapeId);
+        const live = resolveCustomCape(animatorCapeId);
         const t = live?.transform;
         return {
           dx: t?.dx ?? 0,
@@ -505,10 +535,41 @@ const Skins: Component = () => {
 
   const startCapeAnimation = async (cape: CustomCape) => {
     animatorCapeId = cape.id; // mark up-front so re-runs don't double-start
+    const backEquipment = showElytra() ? "elytra" : "cape";
+
+    // Fast path: already decoded in the shared cape cache → paint synchronously on frame 0 (0ms).
+    const hit = peekCapeHandle(cape.id);
+    if (hit) {
+      capeHandle?.release();
+      capeHandle = hit;
+      const anim = ensureAnimator();
+      anim.setPaused(showCapeEditor());
+      anim.startWithSource(hit.asset.frameSrc, false);
+      return;
+    }
+
+    // Cold path: paint the baked poster PNG immediately so the model is never capeless
+    // while the source image fetches and decodes frame 0.
     try {
-      const src = await readCustomCapeSource(cape.id);
-      if (animatorCapeId !== cape.id || !viewer) return; // superseded while fetching
-      await ensureAnimator().start(src);
+      const r = viewer?.loadCape(cape.texture, { backEquipment }) as unknown as
+        | Promise<unknown>
+        | undefined;
+      if (r && typeof r.then === "function") r.catch(() => {});
+    } catch {
+      // ignore
+    }
+
+    try {
+      const handle = await acquireCapeHandle(cape.id, () => readCustomCapeSource(cape.id));
+      if (animatorCapeId !== cape.id || !viewer) {
+        handle.release();
+        return;
+      }
+      capeHandle?.release();
+      capeHandle = handle;
+      const anim = ensureAnimator();
+      anim.setPaused(showCapeEditor());
+      anim.startWithSource(handle.asset.frameSrc, false);
     } catch (e) {
       console.error("Animated cape failed, falling back to static frame:", e);
       // Fall back to the stored poster texture so the cape still shows.
@@ -522,8 +583,16 @@ const Skins: Component = () => {
 
   const stopCapeAnimation = () => {
     capeAnimator?.stop();
+    capeHandle?.release();
+    capeHandle = null;
     animatorCapeId = null;
   };
+
+  // Pause the background 3D cape animator while Cape Studio modal is open so
+  // both WebGL loops don't compete for frame time.
+  createEffect(() => {
+    capeAnimator?.setPaused(showCapeEditor());
+  });
 
   // Size the canvas to a PORTRAIT rect that scales with the stage height.
   // A humanoid model is ~2x taller than its max rotational width, so a tall
@@ -790,25 +859,27 @@ const Skins: Component = () => {
   createEffect(() => {
     const elytra = showElytra();
     const customId = activeCustomCapeId();
-    const caps = customCapes();
     const p = profile();
     if (!viewer) return;
 
-    const cc = customId ? (caps ?? []).find((c) => c.id === customId) : undefined;
+    const cc = resolveCustomCape(customId);
     const activeMojangCape = p?.capes.find((c) => c.state === "ACTIVE");
-    const capeKey = `${elytra ? "e" : "c"}|${cc?.id ?? ""}|${activeMojangCape?.id ?? ""}`;
-    if (lastLoadedCapeKey !== null && lastLoadedCapeKey !== capeKey) {
+    const capeKey = `${elytra ? "e" : "c"}|${cc ? `custom:${cc.id}` : `mojang:${activeMojangCape?.id ?? ""}`}`;
+    const capeChanged = lastLoadedCapeKey !== null && lastLoadedCapeKey !== capeKey;
+    if (capeChanged) {
       capeFlutterElapsed = 0;
     }
     lastLoadedCapeKey = capeKey;
 
     // Animated custom cape → drive the live frame loop. The animator reads the
     // elytra toggle live each frame, so a re-run from toggling elytra must NOT
-    // restart it — only (re)start when the target cape actually changes.
+    // restart it — just force an immediate re-upload so Cape ↔ Elytra swaps in 0ms.
     if (cc && cc.transform.animated) {
       if (animatorCapeId !== cc.id) {
         stopCapeAnimation();
         startCapeAnimation(cc);
+      } else if (capeChanged) {
+        capeAnimator?.render(true);
       }
       return;
     }
@@ -833,10 +904,9 @@ const Skins: Component = () => {
       return;
     }
 
-    const activeCape = p?.capes.find((c) => c.state === "ACTIVE");
-    if (activeCape) {
+    if (activeMojangCape) {
       try {
-        viewer.loadCape(activeCape.texture, {
+        viewer.loadCape(activeMojangCape.texture, {
           backEquipment: elytra ? "elytra" : "cape",
         });
       } catch (e) {
@@ -879,6 +949,7 @@ const Skins: Component = () => {
       await refetchAccount();
       const p = await refetchProfile();
       await refetchLocal();
+      invalidateIpcCache("list_custom_capes");
       await refetchCustomCapes();
       await refreshActiveCape(p);
       showToast({ title: "Account connected", message: "Signed in with Microsoft", type: "success" });
@@ -1001,6 +1072,7 @@ const Skins: Component = () => {
         syncProfileToGlobals(updated, true);
       }
       await refetchLocal();
+      invalidateIpcCache("list_custom_capes");
       await refetchCustomCapes();
       showToast({ title: "Character studio refreshed", type: "info", autoCloseMs: 1500 });
     } catch (e) {
@@ -1257,6 +1329,11 @@ const Skins: Component = () => {
   };
 
   const handleCapeSaved = async (cape: CustomCape) => {
+    // Stop any running animator for this cape so a replaced image/GIF or new
+    // transform immediately re-binds to the freshly seeded cache entry (0ms).
+    if (animatorCapeId === cape.id) {
+      stopCapeAnimation();
+    }
     await refetchCustomCapes();
     // Saving equips the cape everywhere: show it on the model and (re)apply it
     // in-game from the just-saved transform, so a resolution / position / bg edit
@@ -1338,6 +1415,7 @@ const Skins: Component = () => {
     setBusy(`ccape-${id}`);
     try {
       await removeCustomCape(id);
+      invalidateCachedCape(id);
       if (activeCustomCapeId() === id) setActiveCustomCapeId(null);
       // If this cape was the in-game one, clear that too so it doesn't linger.
       if (ingameCapeId() === id) {
@@ -1378,9 +1456,12 @@ const Skins: Component = () => {
 
   /** Bake a custom cape into the mod's frame-strip layout and return IPC-ready bytes. */
   const bakeForIngame = async (cape: CustomCape) => {
-    const sourceUrl = await readCustomCapeSource(cape.id);
-    const src = await FrameSource.load(sourceUrl);
+    const handle = await acquireCapeHandle(cape.id, () => readCustomCapeSource(cape.id));
     try {
+      const src = handle.asset.frameSrc;
+      // Ensure progressive WebCodecs decoding has completed all frames before
+      // baking the full vertical strip for the companion mod.
+      await src.ready();
       const t = cape.transform;
       // Cap animated strips so a high-res, many-frame GIF doesn't decode to a
       // huge texture (OOM risk). Matches the editor's animated res ceiling.
@@ -1396,7 +1477,7 @@ const Skins: Component = () => {
       });
       return { png: bake.png, frameTimeMs: bake.frames > 1 ? bake.frameTimeMs : null };
     } finally {
-      src.dispose();
+      handle.release();
     }
   };
 
