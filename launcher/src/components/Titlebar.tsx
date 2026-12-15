@@ -1,12 +1,22 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, Show, createMemo, createSignal, onMount, onCleanup } from "solid-js";
+import { Component, For, Show, createMemo, createSignal, onMount, onCleanup } from "solid-js";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { getSettings, backupToGoogleCloud, getLastCloudBackupTime } from "../ipc/commands";
+import {
+  getSettings,
+  backupToGoogleCloud,
+  getLastCloudBackupTime,
+  getAllAccounts,
+  setActiveAccount,
+  getAccountSkin,
+  type MinecraftProfile,
+} from "../ipc/commands";
 import {
   account,
+  refetchAccount,
   activeSkinUrl,
+  refreshActiveSkin,
   activeScreen,
   setActiveScreen,
   activeInstanceId,
@@ -24,14 +34,67 @@ import {
 } from "../App";
 import { getThemeDefinition } from "../lib/theme";
 import PlayerHead from "./PlayerHead";
-import { IconDownload } from "./Icons";
+import {
+  IconChevronDown,
+  IconDownload,
+  IconGoogleCloud,
+  IconRefresh,
+  IconShirt,
+  IconUser,
+} from "./Icons";
 
 const Titlebar: Component<{ title: string }> = (props) => {
   const appWindow = getCurrentWindow();
   const [popoverOpen, setPopoverOpen] = createSignal(false);
   const [syncing, setSyncing] = createSignal(false);
+  const [switchingId, setSwitchingId] = createSignal<string | null>(null);
   const [lastBackupLabel, setLastBackupLabel] = createSignal<string | null>(null);
+  const [otherAccounts, setOtherAccounts] = createSignal<MinecraftProfile[]>([]);
+  const [altSkins, setAltSkins] = createSignal<Record<string, string>>({});
   let popoverWrapRef: HTMLDivElement | undefined;
+
+  const loadOtherAccounts = async () => {
+    try {
+      const list = await getAllAccounts();
+      const inactive = list.filter((a) => !a.active);
+      setOtherAccounts(inactive);
+      for (const acc of inactive) {
+        if (altSkins()[acc.id]) continue;
+        getAccountSkin(acc.id)
+          .then((url) => {
+            if (url) setAltSkins((prev) => ({ ...prev, [acc.id]: url }));
+          })
+          .catch(() => {});
+      }
+    } catch {
+      setOtherAccounts([]);
+    }
+  };
+
+  const handleQuickSwitchAccount = async (acc: MinecraftProfile) => {
+    if (switchingId()) return;
+    setSwitchingId(acc.id);
+    try {
+      await setActiveAccount(acc.id);
+      await refetchAccount();
+      await refreshActiveSkin();
+      setPopoverOpen(false);
+      showToast({
+        title: "Account Switched",
+        message: `Signed in as ${acc.name}.`,
+        type: "success",
+        autoCloseMs: 2500,
+      });
+    } catch (err) {
+      showToast({
+        title: "Switch Failed",
+        message: String(err),
+        type: "error",
+      });
+    } finally {
+      setSwitchingId(null);
+    }
+  };
 
   const loadBackupLabel = async () => {
     try {
@@ -78,8 +141,9 @@ const Titlebar: Component<{ title: string }> = (props) => {
     e.stopPropagation();
     const next = !popoverOpen();
     setPopoverOpen(next);
-    if (next && cloudConnected()) {
-      loadBackupLabel();
+    if (next) {
+      if (cloudConnected()) loadBackupLabel();
+      loadOtherAccounts();
     }
   };
 
@@ -206,97 +270,150 @@ const Titlebar: Component<{ title: string }> = (props) => {
         </button>
 
         <div class="tb-account-wrap" ref={popoverWrapRef}>
-          <button
-            type="button"
-            class={`tb-account-btn ${popoverOpen() ? "open" : ""}`}
-            onClick={togglePopover}
-            onMouseDown={(e) => e.stopPropagation()}
-            aria-expanded={popoverOpen()}
-            aria-label="Account & Cloud Sync"
-          >
-            <PlayerHead
-              skinUrl={activeSkinUrl()}
-              name={account()?.name ?? "Guest"}
-              size={20}
-              class="tb-avatar"
-            />
+          {/* Invisible resting-width spacer so expanding the capsule never shifts neighboring titlebar controls */}
+          <span class="tb-account-spacer" aria-hidden="true">
+            <span class="tb-avatar" />
             <span class="tb-account-name">
               {account()?.name ?? (account.loading ? "Connecting..." : "Not signed in")}
             </span>
             <Show when={cloudConnected()}>
               <span class="tb-sync-dot" />
             </Show>
-          </button>
+          </span>
 
-          <Show when={popoverOpen()}>
-            <div class="account-popover open" onMouseDown={(e) => e.stopPropagation()}>
-              <div class="account-popover-head">
-                <PlayerHead
-                  skinUrl={activeSkinUrl()}
-                  name={account()?.name ?? "Guest"}
-                  size={38}
-                  class="account-popover-avatar"
-                />
-                <div class="account-popover-id">
-                  <div class="account-popover-name">
-                    {account()?.name ?? "Not signed in"}
+          {/* Unified Morphing Account Capsule — expands seamlessly from top-right without duplicating identity */}
+          <div
+            class={`tb-account-capsule ${popoverOpen() ? "is-open" : ""}`}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              class="tb-account-trigger"
+              onClick={togglePopover}
+              aria-expanded={popoverOpen()}
+              aria-label="Account & Cloud Sync"
+            >
+              <PlayerHead
+                skinUrl={activeSkinUrl()}
+                name={account()?.name ?? "Guest"}
+                size={28}
+                class="tb-capsule-avatar"
+              />
+              <span class="tb-capsule-id">
+                <span class="tb-account-name">
+                  {account()?.name ?? (account.loading ? "Connecting..." : "Not signed in")}
+                </span>
+                <span class="tb-capsule-sub-wrap">
+                  <span class="tb-capsule-sub">
+                    {account()?.needs_reauth
+                      ? "Session expired · Re-sign in"
+                      : account()
+                      ? "Microsoft · Java Edition"
+                      : "Sign in to play online"}
+                  </span>
+                </span>
+              </span>
+              <Show when={cloudConnected() && !popoverOpen()}>
+                <span class="tb-sync-dot" />
+              </Show>
+              <span class="tb-capsule-chev" aria-hidden="true">
+                <IconChevronDown />
+              </span>
+            </button>
+
+            <div class="tb-capsule-body-wrap" aria-hidden={!popoverOpen()}>
+              <div class="tb-capsule-body-clip">
+                <div class="tb-capsule-body">
+                  {/* Optional 1-click Alt Account Switcher (only shown when 2+ profiles exist) */}
+                  <Show when={otherAccounts().length > 0}>
+                    <div class="tb-cap-section">
+                      <span class="tb-cap-k">Switch Profile</span>
+                      <div class="tb-cap-alts">
+                        <For each={otherAccounts().slice(0, 3)}>
+                          {(alt) => (
+                            <button
+                              type="button"
+                              class="tb-cap-alt-row"
+                              disabled={switchingId() !== null}
+                              onClick={() => handleQuickSwitchAccount(alt)}
+                            >
+                              <PlayerHead
+                                skinUrl={altSkins()[alt.id] ?? null}
+                                name={alt.name}
+                                size={18}
+                                class="tb-cap-alt-ico"
+                              />
+                              <span class="tb-cap-alt-name">{alt.name}</span>
+                              <span class="tb-cap-alt-action">
+                                {switchingId() === alt.id ? "Switching…" : "Switch"}
+                              </span>
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                    </div>
+                  </Show>
+
+                  {/* Recessed Cloud Sync Well */}
+                  <div class="tb-cap-sync">
+                    <div class="tb-cap-sync-left">
+                      <span class={`tb-cap-sync-ico ${cloudConnected() ? "is-ok" : ""}`}>
+                        <IconGoogleCloud />
+                      </span>
+                      <div class="tb-cap-sync-text">
+                        <div class="tb-cap-sync-title">Cloud Sync</div>
+                        <div class="tb-cap-sync-sub">
+                          <Show when={cloudConnected()} fallback={<span>Not connected</span>}>
+                            <span class="tb-cap-live-dot" />
+                            <span>{lastBackupLabel() ?? "Connected"}</span>
+                          </Show>
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      disabled={syncing()}
+                      onClick={handleQuickSync}
+                    >
+                      <Show when={cloudConnected()}>
+                        <span class={syncing() ? "icon-spin" : ""} style="display:inline-flex">
+                          <IconRefresh />
+                        </span>
+                      </Show>
+                      <span>{syncing() ? "Syncing" : cloudConnected() ? "Sync" : "Connect"}</span>
+                    </button>
                   </div>
-                  <div class="account-popover-sub">
-                    {account() ? "Microsoft · Java Edition" : "Sign in to play online"}
+
+                  {/* Icon-led Footer Actions */}
+                  <div class="tb-cap-actions">
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      onClick={() => {
+                        setPopoverOpen(false);
+                        setActiveScreen("skins");
+                      }}
+                    >
+                      <IconShirt />
+                      <span>Skins</span>
+                    </button>
+                    <button
+                      type="button"
+                      class="btn btn--sm"
+                      onClick={() => {
+                        setPopoverOpen(false);
+                        setActiveScreen("account");
+                      }}
+                    >
+                      <IconUser />
+                      <span>Account</span>
+                    </button>
                   </div>
                 </div>
-                <Show when={account()}>
-                  <span class="tb-status-tag tb-status-tag--ok">Active</span>
-                </Show>
-              </div>
-
-              <div class="pop-divider" />
-
-              <div class="account-popover-sync">
-                <div class="account-popover-sync-info">
-                  <div class="account-popover-sync-title">Google Drive Sync</div>
-                  <div class="account-popover-sync-sub">
-                    {cloudConnected()
-                      ? `${lastBackupLabel() ?? "Connected"} · Zero telemetry`
-                      : "Not connected · Local only"}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  class="btn btn--sm"
-                  disabled={syncing()}
-                  onClick={handleQuickSync}
-                >
-                  {syncing() ? "Syncing..." : cloudConnected() ? "Sync" : "Connect"}
-                </button>
-              </div>
-
-              <div class="pop-divider" />
-
-              <div class="account-popover-actions">
-                <button
-                  type="button"
-                  class="btn btn--sm"
-                  onClick={() => {
-                    setPopoverOpen(false);
-                    setActiveScreen("skins");
-                  }}
-                >
-                  Skins
-                </button>
-                <button
-                  type="button"
-                  class="btn btn--sm"
-                  onClick={() => {
-                    setPopoverOpen(false);
-                    setActiveScreen("account");
-                  }}
-                >
-                  Manage Account
-                </button>
               </div>
             </div>
-          </Show>
+          </div>
         </div>
 
         <div class="tb-sep" />
