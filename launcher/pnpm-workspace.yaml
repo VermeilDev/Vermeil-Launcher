@@ -16,7 +16,15 @@ allowBuilds:
 # Pin fflate >= 0.6.11 to address GHSA-px8p-9vwx-vf98 (infinite loop in
 # unzipSync with malformed ZIP64 archives). Pulled transitively by
 # @types/three; the override forces the patched version.
+#
+# Pin source-map-js >= 1.2.2 to address GHSA-68fv-2mgg-jv7q (DoS via indexed
+# source-map offsets) pulled transitively by postcss.
+#
+# Pin semver 6.x >= 6.3.2 to address GHSA-rfgr-cjwv-66j6 (ReDoS in range
+# parsing) pulled transitively by @babel/core.
 overrides:
   esbuild: ">=0.28.1"
   "@babel/core": ">=7.29.6"
   fflate: ">=0.6.11"
+  source-map-js: ">=1.2.2"
+  "semver@>=6.0.0 <6.3.2": ">=6.3.2"
