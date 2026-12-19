@@ -72,9 +72,15 @@ pub async fn install_from_modrinth(
     // Fetch the project's icon up-front so the new instance carries it as
     // its tile icon in the Library and sidebar pin tile. Best-effort —
     // a missing icon falls back to the generic placeholder.
-    let project_icon_path = match fetch_project_icon(project_id).await {
-        Ok(Some(url)) => crate::services::icon_cache::cache_remote_icon(&url).await,
-        _ => None,
+    let (project_icon_url, project_icon_path) = match fetch_project_icon(project_id).await {
+        Ok(Some(url)) => {
+            let cached = crate::services::icon_cache::cache_remote_icon(&url).await;
+            (
+                crate::services::share_code::sanitize_icon_url(Some(&url)),
+                cached,
+            )
+        }
+        _ => (None, None),
     };
 
     // 1. Get the version to install
@@ -125,6 +131,11 @@ pub async fn install_from_modrinth(
         .json()
         .await
         .map_err(|e| format!("Failed to parse version data: {}", e))?;
+    let resolved_version_id = version_data
+        .get("id")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string())
+        .or_else(|| version_id.map(|s| s.to_string()));
 
     // Find the .mrpack file
     let files = version_data
@@ -180,6 +191,8 @@ pub async fn install_from_modrinth(
     let result = install_from_mrpack_file(
         &temp_path,
         Some(source_project_id),
+        resolved_version_id,
+        project_icon_url,
         project_icon_path,
         window,
     )
@@ -208,6 +221,8 @@ fn compute_file_sha1(path: &std::path::Path) -> Option<String> {
 pub async fn install_from_mrpack_file(
     mrpack_path: &PathBuf,
     mut source_project_id: Option<String>,
+    mut source_version_id: Option<String>,
+    mut source_icon_url: Option<String>,
     mut project_icon_path: Option<String>,
     window: Option<tauri::WebviewWindow>,
 ) -> Result<Instance, String> {
@@ -270,14 +285,24 @@ pub async fn install_from_mrpack_file(
                             if source_project_id.is_none() {
                                 source_project_id = Some(pid.to_string());
                             }
+                            if source_version_id.is_none() {
+                                if let Some(vid) = val.get("id").and_then(|v| v.as_str()) {
+                                    source_version_id = Some(vid.to_string());
+                                }
+                            }
                             if source_version.is_none() {
                                 if let Some(ver) = val.get("version_number").and_then(|v| v.as_str()) {
                                     source_version = Some(ver.to_string());
                                 }
                             }
-                            if project_icon_path.is_none() {
+                            if project_icon_path.is_none() || source_icon_url.is_none() {
                                 if let Ok(Some(url)) = fetch_project_icon(pid).await {
-                                    project_icon_path = crate::services::icon_cache::cache_remote_icon(&url).await;
+                                    if source_icon_url.is_none() {
+                                        source_icon_url = crate::services::share_code::sanitize_icon_url(Some(&url));
+                                    }
+                                    if project_icon_path.is_none() {
+                                        project_icon_path = crate::services::icon_cache::cache_remote_icon(&url).await;
+                                    }
                                 }
                             }
                         }
@@ -310,9 +335,14 @@ pub async fn install_from_mrpack_file(
                                     source_project_id = Some(pid.to_string());
                                 }
                             }
-                            if project_icon_path.is_none() {
+                            if project_icon_path.is_none() || source_icon_url.is_none() {
                                 if let Some(icon_url) = hit.get("icon_url").and_then(|i| i.as_str()) {
-                                    project_icon_path = crate::services::icon_cache::cache_remote_icon(icon_url).await;
+                                    if source_icon_url.is_none() {
+                                        source_icon_url = crate::services::share_code::sanitize_icon_url(Some(icon_url));
+                                    }
+                                    if project_icon_path.is_none() {
+                                        project_icon_path = crate::services::icon_cache::cache_remote_icon(icon_url).await;
+                                    }
                                 }
                             }
                         }
@@ -487,6 +517,8 @@ pub async fn install_from_mrpack_file(
         source_project_id,
         source_platforms: vec!["modrinth".to_string()],
         source_version,
+        source_version_id,
+        source_icon_url,
         companion_enabled: crate::services::settings_service::load().await.unwrap_or_default().enable_companion_mod,
         companion_version: None,
     };
@@ -1196,9 +1228,15 @@ pub async fn install_from_curseforge(
     // Fetch the project's icon up-front so the new instance carries it as
     // its tile icon in the Library and sidebar pin tile. Best-effort —
     // a missing icon falls back to the generic placeholder.
-    let project_icon_path = match fetch_cf_project_icon(&api_key, project_id).await {
-        Ok(Some(url)) => crate::services::icon_cache::cache_remote_icon(&url).await,
-        _ => None,
+    let (project_icon_url, project_icon_path) = match fetch_cf_project_icon(&api_key, project_id).await {
+        Ok(Some(url)) => {
+            let cached = crate::services::icon_cache::cache_remote_icon(&url).await;
+            (
+                crate::services::share_code::sanitize_icon_url(Some(&url)),
+                cached,
+            )
+        }
+        _ => (None, None),
     };
 
     // Get the download URL for the modpack file. `None` means the author
@@ -1268,6 +1306,8 @@ pub async fn install_from_curseforge(
             temp_path.to_str().unwrap_or_default(),
             &api_key,
             Some(project_id.to_string()),
+            file_id.map(|s| s.to_string()),
+            project_icon_url,
             project_icon_path,
             window,
         )

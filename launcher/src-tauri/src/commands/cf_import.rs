@@ -23,14 +23,16 @@ pub async fn import_cf_zip(
         },
     );
     let cf_api_key = crate::commands::mods::resolve_cf_api_key().await?;
-    let instance = cf_import::import_zip(&zip_path, &cf_api_key, None, None, Some(window)).await?;
+    let instance = cf_import::import_zip(&zip_path, &cf_api_key, None, None, None, None, Some(window)).await?;
     crate::util::platform::update_windows_estimated_size();
     Ok(instance)
 }
 
 /// Export a Vermeil instance into a compact serverless VML share code.
 #[tauri::command]
-pub async fn export_share_code(instance_id: String) -> Result<String, String> {
+pub async fn export_share_code(
+    instance_id: String,
+) -> Result<crate::services::share_code::ShareExportResult, String> {
     crate::services::share_code::export_instance_share_code(&instance_id).await
 }
 

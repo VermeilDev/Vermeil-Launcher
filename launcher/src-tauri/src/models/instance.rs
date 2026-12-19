@@ -172,6 +172,16 @@ pub struct Instance {
     /// instances and for modpacks whose manifest didn't declare a version.
     #[serde(default)]
     pub source_version: Option<String>,
+    /// Canonical upstream release ID for modpack-derived instances (8-char
+    /// Modrinth version ID or CurseForge file ID). Cached at install time so
+    /// Share Code export builds `BasePackRef` in 0 network calls.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_version_id: Option<String>,
+    /// Official CDN icon URL for modpack-derived instances (Modrinth or
+    /// CurseForge CDN). Cached at install time so Share Code export doesn't
+    /// query upstream project endpoints on every click.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source_icon_url: Option<String>,
     /// Per-instance toggle for the Vermeil companion mod. When true (default),
     /// the launcher keeps the managed companion jar active on this instance;
     /// when false, the jar is disabled (renamed `.disabled`, not deleted) so the

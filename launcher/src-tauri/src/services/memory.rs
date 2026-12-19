@@ -360,6 +360,8 @@ mod tests {
             source_project_id: None,
             source_platforms: Vec::new(),
             source_version: None,
+            source_version_id: None,
+            source_icon_url: None,
             companion_enabled: true,
             companion_version: None,
         }

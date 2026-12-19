@@ -396,6 +396,13 @@ export interface SharePreviewItem {
   enabled: boolean;
 }
 
+export interface ShareExportResult {
+  code: string;
+  is_cloud: boolean;
+  expires_in_seconds?: number | null;
+  skipped_local_count?: number;
+}
+
 export interface ShareCodePreview {
   name: string;
   game_version: string;
@@ -405,10 +412,12 @@ export interface ShareCodePreview {
   mod_count: number;
   shader_count: number;
   resourcepack_count: number;
+  datapack_count?: number;
   total_count: number;
   is_modpack: boolean;
   base_pack_platform: string | null;
   base_pack_id: string | null;
+  offline_partial?: boolean;
   items: SharePreviewItem[];
 }
 
@@ -416,7 +425,7 @@ export const installModpack = (projectId: string, versionId?: string) => invoke<
 export const installCfModpack = (projectId: string, fileId?: string) => invoke<Instance>("install_cf_modpack", { projectId, fileId });
 export const importCfZip = (zipPath: string) => invoke<Instance>("import_cf_zip", { zipPath });
 export const importMrpack = (path: string) => invoke<Instance>("import_mrpack", { path });
-export const exportShareCode = (instanceId: string) => invoke<string>("export_share_code", { instanceId });
+export const exportShareCode = (instanceId: string) => invoke<ShareExportResult>("export_share_code", { instanceId });
 export const previewShareCode = (code: string) => invoke<ShareCodePreview>("preview_share_code", { code });
 export const importShareCode = (code: string) => invoke<Instance>("import_share_code", { code });
 

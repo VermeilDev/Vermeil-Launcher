@@ -626,6 +626,13 @@ const ImportInstance: Component = () => {
                           </div>
                         </Show>
 
+                        <Show when={p().offline_partial}>
+                          <div class="imp-share-note">
+                            Offline preview — some package names could not be fetched. Connect to the
+                            internet before importing.
+                          </div>
+                        </Show>
+
                         <Show
                           when={p().items.length > 0}
                           fallback={
@@ -668,7 +675,9 @@ const ImportInstance: Component = () => {
                                         ? "Shader"
                                         : item.category === "resourcepack"
                                           ? "Pack"
-                                          : "Mod"}
+                                          : item.category === "datapack"
+                                            ? "Datapack"
+                                            : "Mod"}
                                     </span>
                                     <Show when={!item.enabled}>
                                       <span class="imp-share-item-off">Off</span>

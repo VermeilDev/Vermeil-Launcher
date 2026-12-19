@@ -16,8 +16,10 @@ use std::fs;
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::sync::LazyLock;
+use std::time::{Duration, Instant, UNIX_EPOCH};
 use tokio::sync::Mutex;
 
+use base64::Engine as _;
 use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
 use flate2::Compression;
@@ -39,9 +41,38 @@ const VERMEIL_CLIENT_KEY: &str = match option_env!("VERMEIL_CLIENT_KEY") {
 };
 const MAX_CODE_CHARS: usize = 16_384;
 const MAX_DECOMPRESSED_BYTES: u64 = 65_536;
+const MAX_SHARE_ITEMS: usize = 500;
+const EXPORT_CLOUD_TIMEOUT_MS: u64 = 1_800;
+const CLOUD_OFFLINE_COOLDOWN_SECS: u64 = 30;
+const PREVIEW_ENRICH_TIMEOUT_SECS: u64 = 3;
+const RESOLVED_CACHE_MAX_ENTRIES: usize = 16;
+const DEFAULT_CLOUD_TTL_SECS: u64 = 900;
 
-static RESOLVED_PAYLOAD_CACHE: LazyLock<Mutex<Option<(String, ShareCodePayload)>>> =
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ShareExportResult {
+    pub code: String,
+    pub is_cloud: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_seconds: Option<u64>,
+    #[serde(default)]
+    pub skipped_local_count: usize,
+}
+
+#[derive(Debug, Clone)]
+struct CachedExport {
+    fingerprint: String,
+    result: ShareExportResult,
+    expires_at: Instant,
+}
+
+static RESOLVED_PAYLOAD_CACHE: LazyLock<Mutex<HashMap<String, (ShareCodePayload, Instant)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static EXPORT_RESULT_CACHE: LazyLock<Mutex<HashMap<String, CachedExport>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+static CLOUD_OFFLINE_UNTIL: LazyLock<Mutex<Option<Instant>>> =
     LazyLock::new(|| Mutex::new(None));
+static FILE_SHA1_CACHE: LazyLock<Mutex<HashMap<String, (u64, u64, String)>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 /// Decodes a hex string into bytes without pulling in an external `hex` crate.
 fn decode_hex(s: &str) -> Option<Vec<u8>> {
@@ -125,10 +156,14 @@ pub struct ShareCodePreview {
     pub mod_count: usize,
     pub shader_count: usize,
     pub resourcepack_count: usize,
+    #[serde(default)]
+    pub datapack_count: usize,
     pub total_count: usize,
     pub is_modpack: bool,
     pub base_pack_platform: Option<String>,
     pub base_pack_id: Option<String>,
+    #[serde(default)]
+    pub offline_partial: bool,
     pub items: Vec<SharePreviewItem>,
 }
 
@@ -274,14 +309,177 @@ pub fn sanitize_content_filename(raw: &str, category_enum: u8) -> Result<String,
 
     let lower = base.to_ascii_lowercase();
     let expected_ext = if category_enum == 0 { ".jar" } else { ".zip" };
-    if !lower.ends_with(expected_ext) && !lower.ends_with(".jar") && !lower.ends_with(".zip") {
+    if !lower.ends_with(expected_ext) {
         return Err(format!(
-            "Rejected file with unexpected extension: {}",
-            base
+            "Rejected file with unexpected extension for category {} (expected {}): {}",
+            category_enum, expected_ext, base
         ));
     }
 
     Ok(base.to_string())
+}
+
+/// Strictly validates a short cloud share code (`VML-XXXX-XXXX` or legacy `VLM-XXXX-XXXX`)
+/// before interpolating into any HTTP URL path (prevents path traversal / query injection).
+pub fn normalize_cloud_code(raw: &str) -> Option<String> {
+    let up = raw.trim().to_ascii_uppercase();
+    let bytes = up.as_bytes();
+    if bytes.len() != 13 {
+        return None;
+    }
+    if !(up.starts_with("VML-") || up.starts_with("VLM-")) || bytes[8] != b'-' {
+        return None;
+    }
+    let seg1 = &bytes[4..8];
+    let seg2 = &bytes[9..13];
+    if seg1.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+        && seg2.iter().all(|b| b.is_ascii_uppercase() || b.is_ascii_digit())
+    {
+        Some(up)
+    } else {
+        None
+    }
+}
+
+fn is_safe_version_token(s: &str, max_len: usize) -> bool {
+    !s.is_empty()
+        && s.len() <= max_len
+        && !s.contains("..")
+        && s.chars().all(|c| {
+            c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+' | ' ')
+        })
+}
+
+fn is_safe_id_token(s: &str, max_len: usize) -> bool {
+    s.len() <= max_len
+        && !s.contains("..")
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+'))
+}
+
+/// Canonical trust-boundary validator invoked on EVERY decoded share payload —
+/// both offline Base62 (`decode_payload`) and cloud Worker responses (`resolve_code_payload`).
+pub fn validate_and_sanitize_payload(payload: &mut ShareCodePayload) -> Result<(), String> {
+    if payload.v != 1 {
+        return Err(format!(
+            "Unsupported share code version (v{}). Please update Vermeil.",
+            payload.v
+        ));
+    }
+
+    payload.n = payload.n.trim().chars().take(64).collect();
+    if payload.n.is_empty() {
+        payload.n = "Shared Instance".to_string();
+    }
+
+    let mc_trimmed = payload.mc.trim().to_string();
+    if !is_safe_version_token(&mc_trimmed, 32) {
+        return Err("Invalid Minecraft version in share code.".to_string());
+    }
+    payload.mc = mc_trimmed;
+
+    let loader_norm = payload.l.trim().to_ascii_lowercase();
+    if !matches!(
+        loader_norm.as_str(),
+        "vanilla" | "fabric" | "quilt" | "forge" | "neoforge"
+    ) {
+        return Err(format!("Unsupported mod loader '{}' in share code.", payload.l));
+    }
+    payload.l = loader_norm;
+
+    payload.lv = payload.lv.as_deref().and_then(|v| {
+        let t = v.trim();
+        if !t.is_empty() && is_safe_id_token(t, 48) {
+            Some(t.to_string())
+        } else {
+            None
+        }
+    });
+
+    payload.ic = sanitize_icon_url(payload.ic.as_deref());
+
+    payload.bp = payload.bp.take().and_then(|BasePackRef(plat, pid, vid, m, s, r)| {
+        let valid_plat = plat == "m" || plat == "c";
+        let valid_pid = !pid.is_empty()
+            && pid.len() <= 32
+            && !pid.contains("..")
+            && pid
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        let valid_vid = vid.len() <= 32
+            && !vid.contains("..")
+            && vid.chars().all(|c| {
+                c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_' | '+')
+            });
+        if valid_plat && valid_pid && valid_vid {
+            Some(BasePackRef(
+                plat,
+                pid,
+                vid,
+                m.min(10_000),
+                s.min(10_000),
+                r.min(10_000),
+            ))
+        } else {
+            None
+        }
+    });
+
+    if payload.items.len() > MAX_SHARE_ITEMS {
+        return Err(format!(
+            "Share code exceeds maximum supported item count ({}).",
+            MAX_SHARE_ITEMS
+        ));
+    }
+
+    let old_items = std::mem::take(&mut payload.items);
+    let old_meta = std::mem::take(&mut payload.meta);
+    let mut seen: HashSet<(u8, String)> = HashSet::with_capacity(old_items.len());
+    let mut clean_items = Vec::with_capacity(old_items.len());
+    let mut clean_meta = Vec::new();
+    let has_meta = !old_meta.is_empty();
+
+    for (idx, ShareItemTuple(src, proj_id, ver_id, cat, enabled)) in old_items.into_iter().enumerate() {
+        if src > 1 || cat > 3 {
+            continue;
+        }
+        let pid = proj_id.trim();
+        let vid = ver_id.trim();
+        if vid.is_empty() || vid.len() > 128 || vid.contains("..") || vid.contains('/') || vid.contains('\\') {
+            continue;
+        }
+        if !pid.is_empty() && !is_safe_id_token(pid, 64) {
+            continue;
+        }
+        let valid_vid = if let Some(fname) = vid.strip_prefix("fn:") {
+            !fname.is_empty() && fname.len() <= 120 && !fname.contains("..")
+        } else {
+            is_safe_id_token(vid, 128)
+        };
+        if !valid_vid {
+            continue;
+        }
+        if !seen.insert((src, vid.to_string())) {
+            continue;
+        }
+        clean_items.push(ShareItemTuple(src, pid.to_string(), vid.to_string(), cat, enabled));
+        if has_meta {
+            let m = old_meta.get(idx).cloned().unwrap_or(ShareItemMeta {
+                t: None,
+                v: None,
+                i: None,
+            });
+            clean_meta.push(ShareItemMeta {
+                t: m.t.map(|s| s.trim().chars().take(96).collect()).filter(|s: &String| !s.is_empty()),
+                v: m.v.map(|s| s.trim().chars().take(48).collect()).filter(|s: &String| !s.is_empty()),
+                i: sanitize_icon_url(m.i.as_deref()),
+            });
+        }
+    }
+
+    payload.items = clean_items;
+    payload.meta = clean_meta;
+    Ok(())
 }
 
 // ─── Encode / Decode Payload (Binary-Packed v2 + JSON v1 Back-Compat) ─────
@@ -361,7 +559,9 @@ fn expand_icon_prefix(raw: Option<&str>) -> Option<String> {
     sanitize_icon_url(Some(&expanded))
 }
 
-pub fn encode_payload(payload: &ShareCodePayload) -> Result<String, String> {
+/// Encodes `payload` into compressed Binary v2/v3 bytes (Zlib level 6).
+/// Shared canonical encoder for both offline Base62 codes and compact cloud transport.
+pub fn encode_binary_compressed(payload: &ShareCodePayload) -> Result<Vec<u8>, String> {
     let header = CompactHeaderV2 {
         n: payload.n.clone(),
         mc: payload.mc.clone(),
@@ -507,34 +707,26 @@ pub fn encode_payload(payload: &ShareCodePayload) -> Result<String, String> {
         }
     }
 
-    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::best());
+    let mut encoder = ZlibEncoder::new(Vec::new(), Compression::new(6));
     encoder
         .write_all(&raw)
         .map_err(|e| format!("Failed to compress share code payload: {}", e))?;
-    let compressed = encoder
+    encoder
         .finish()
-        .map_err(|e| format!("Failed to finalize share code compression: {}", e))?;
+        .map_err(|e| format!("Failed to finalize share code compression: {}", e))
+}
 
+#[cfg(test)]
+pub fn encode_payload(payload: &ShareCodePayload) -> Result<String, String> {
+    let compressed = encode_binary_compressed(payload)?;
     Ok(format!("{}{}", SHARE_CODE_PREFIX, base62_encode(&compressed)))
 }
 
-pub fn decode_payload(code: &str) -> Result<ShareCodePayload, String> {
-    let trimmed = code.trim();
-    if trimmed.len() > MAX_CODE_CHARS {
-        return Err("Share code exceeds maximum allowed length (16 KB).".to_string());
-    }
-
-    let body = trimmed
-        .strip_prefix("VML1")
-        .or_else(|| trimmed.strip_prefix("VLM1"))
-        .or_else(|| trimmed.strip_prefix(SHARE_CODE_PREFIX))
-        .or_else(|| trimmed.strip_prefix("VLM"))
-        .ok_or_else(|| format!("Invalid share code prefix (expected a code starting with '{}...').", SHARE_CODE_PREFIX))?;
-
-    let compressed = base62_decode(body)?;
-
+/// Decodes Zlib-compressed Binary v2/v3 or legacy JSON bytes with 64 KB decompression
+/// bomb protection and canonical trust-boundary validation.
+pub fn decode_binary_compressed(compressed: &[u8]) -> Result<ShareCodePayload, String> {
     // Wrap ZlibDecoder in Read::take(65_536) to prevent decompression bombs
-    let decoder = ZlibDecoder::new(compressed.as_slice());
+    let decoder = ZlibDecoder::new(compressed);
     let mut bounded = decoder.take(MAX_DECOMPRESSED_BYTES + 1);
     let mut decompressed = Vec::new();
     bounded
@@ -706,45 +898,73 @@ pub fn decode_payload(code: &str) -> Result<ShareCodePayload, String> {
             .map_err(|e| format!("Invalid share code format: {}", e))?
     };
 
-    if payload.v != 1 {
-        return Err(format!(
-            "Unsupported share code version (v{}). Please update Vermeil.",
-            payload.v
-        ));
-    }
-
-    // Sanitize header strings & BasePackRef at the trust boundary
-    payload.n = payload.n.trim().chars().take(64).collect();
-    if payload.n.is_empty() {
-        payload.n = "Shared Instance".to_string();
-    }
-    payload.ic = sanitize_icon_url(payload.ic.as_deref());
-    payload.bp = payload.bp.and_then(|BasePackRef(plat, pid, vid, m, s, r)| {
-        let valid_plat = plat == "m" || plat == "c";
-        let valid_pid = !pid.is_empty()
-            && pid.len() <= 32
-            && pid
-                .chars()
-                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
-        let valid_vid = vid.len() <= 32
-            && vid.chars().all(|c| {
-                c.is_ascii_alphanumeric() || c == '.' || c == '-' || c == '_' || c == '+'
-            });
-        if valid_plat && valid_pid && valid_vid {
-            Some(BasePackRef(
-                plat,
-                pid,
-                vid,
-                m.min(10_000),
-                s.min(10_000),
-                r.min(10_000),
-            ))
-        } else {
-            None
-        }
-    });
-
+    validate_and_sanitize_payload(&mut payload)?;
     Ok(payload)
+}
+
+/// Decodes a cloud Worker payload body — supports compact `b3:<base64>` TEXT,
+/// raw Zlib binary (`application/octet-stream`), and legacy JSON `ShareCodePayload` —
+/// and ALWAYS enforces `validate_and_sanitize_payload()` at the trust boundary.
+pub fn decode_cloud_payload_bytes(bytes: &[u8]) -> Result<ShareCodePayload, String> {
+    if bytes.is_empty() {
+        return Err("Share Service returned an empty payload.".to_string());
+    }
+    if bytes.len() as u64 > MAX_DECOMPRESSED_BYTES {
+        return Err("Share code payload exceeds maximum size limit (64 KB).".to_string());
+    }
+
+    if let Some(b64_bytes) = bytes.strip_prefix(b"b3:") {
+        let b64_str = std::str::from_utf8(b64_bytes)
+            .map_err(|_| "Invalid UTF-8 in compact cloud share payload.".to_string())?
+            .trim();
+        let compressed = base64::engine::general_purpose::STANDARD
+            .decode(b64_str)
+            .map_err(|_| "Invalid base64 in compact cloud share payload.".to_string())?;
+        return decode_binary_compressed(&compressed);
+    }
+
+    // Raw Zlib stream (RFC 1950 CMF byte for deflate = 0x78)
+    if bytes[0] == 0x78 {
+        return decode_binary_compressed(bytes);
+    }
+
+    // Legacy JSON payload (or `{"b3":"..."}` wrapper)
+    if let Ok(val) = serde_json::from_slice::<serde_json::Value>(bytes) {
+        if let Some(b3) = val.get("b3").and_then(|s| s.as_str()) {
+            let compressed = base64::engine::general_purpose::STANDARD
+                .decode(b3.trim())
+                .map_err(|_| "Invalid base64 in wrapped cloud share payload.".to_string())?;
+            return decode_binary_compressed(&compressed);
+        }
+        let mut payload: ShareCodePayload = serde_json::from_value(val)
+            .map_err(|e| format!("Failed to parse share code data: {}", e))?;
+        validate_and_sanitize_payload(&mut payload)?;
+        return Ok(payload);
+    }
+
+    Err("Failed to parse share code data from Share Service.".to_string())
+}
+
+pub fn decode_payload(code: &str) -> Result<ShareCodePayload, String> {
+    let trimmed = code.trim();
+    if trimmed.len() > MAX_CODE_CHARS {
+        return Err("Share code exceeds maximum allowed length (16 KB).".to_string());
+    }
+
+    let body = trimmed
+        .strip_prefix("VML1")
+        .or_else(|| trimmed.strip_prefix("VLM1"))
+        .or_else(|| trimmed.strip_prefix(SHARE_CODE_PREFIX))
+        .or_else(|| trimmed.strip_prefix("VLM"))
+        .ok_or_else(|| {
+            format!(
+                "Invalid share code prefix (expected a code starting with '{}...').",
+                SHARE_CODE_PREFIX
+            )
+        })?;
+
+    let compressed = base62_decode(body)?;
+    decode_binary_compressed(&compressed)
 }
 
 // ─── Public Service Functions (Export, Preview, Import) ───────────────────
@@ -752,48 +972,120 @@ pub fn decode_payload(code: &str) -> Result<ShareCodePayload, String> {
 /// Exports an existing instance's metadata and content recipe into a `VML1...` share code.
 /// Automatically runs a fast hash enrichment check first if any installed mod lacks IDs,
 /// upgrades any legacy 40-character SHA-1 `version_id`s to 8-character Modrinth `version_id`s,
-/// and uses Base Modpack + Delta (`bp`) encoding for modpack-derived instances.
-pub async fn export_instance_share_code(instance_id: &str) -> Result<String, String> {
-    let inst = crate::services::instance_service::get_by_id(instance_id)
+fn compute_instance_export_fingerprint(instance_id: &str) -> String {
+    let inst_dir = paths::instances_dir().join(instance_id);
+    let meta_sig = fs::metadata(inst_dir.join("instance.json"))
+        .map(|m| {
+            let mtime = m
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_nanos())
+                .unwrap_or(0);
+            (mtime, m.len())
+        })
+        .unwrap_or((0, 0));
+
+    let mods_dir = inst_dir.join(".minecraft").join("mods");
+    let mods_mtime = fs::metadata(&mods_dir)
+        .ok()
+        .and_then(|m| m.modified().ok())
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+
+    format!("{}:{}:{}", meta_sig.0, meta_sig.1, mods_mtime)
+}
+
+async fn hash_file_sha1_cached(file_path: PathBuf) -> Option<String> {
+    let meta = fs::metadata(&file_path).ok()?;
+    let len = meta.len();
+    let mtime = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let key = file_path.to_string_lossy().to_string();
+
+    {
+        let cache = FILE_SHA1_CACHE.lock().await;
+        if let Some((c_mtime, c_len, hash)) = cache.get(&key) {
+            if *c_mtime == mtime && *c_len == len {
+                return Some(hash.clone());
+            }
+        }
+    }
+
+    let path_for_task = file_path.clone();
+    let hash = tokio::task::spawn_blocking(move || {
+        let bytes = fs::read(&path_for_task).ok()?;
+        use sha1::Digest;
+        Some(format!("{:x}", sha1::Sha1::digest(&bytes)))
+    })
+    .await
+    .ok()??;
+
+    {
+        let mut cache = FILE_SHA1_CACHE.lock().await;
+        if cache.len() >= 512 {
+            cache.clear();
+        }
+        cache.insert(key, (mtime, len, hash.clone()));
+    }
+    Some(hash)
+}
+
+async fn cache_resolved_payload(code_key: String, payload: ShareCodePayload, ttl_secs: u64) {
+    let now = Instant::now();
+    let expires_at = now + Duration::from_secs(ttl_secs.max(30));
+    let mut cache = RESOLVED_PAYLOAD_CACHE.lock().await;
+    cache.retain(|_, (_, exp)| *exp > now);
+    if cache.len() >= RESOLVED_CACHE_MAX_ENTRIES {
+        if let Some(oldest_key) = cache
+            .iter()
+            .min_by_key(|(_, (_, exp))| *exp)
+            .map(|(k, _)| k.clone())
+        {
+            cache.remove(&oldest_key);
+        }
+    }
+    cache.insert(code_key, (payload, expires_at));
+}
+
+/// Exports an existing instance's metadata and content recipe into a short cloud code
+/// (`VML-XXXX-XXXX`) or instant offline blueprint (`VML...`).
+///
+/// Optimized for near-instant latency:
+/// - Repeat clicks on an unchanged instance return in <1 ms from the fingerprint cache.
+/// - Modpack-derived instances reuse cached `source_version_id` & `source_icon_url` (0 API calls).
+/// - Offline / degraded networks fail fast (1.8s + 30s circuit-breaker) into instant `VML...` codes.
+pub async fn export_instance_share_code(instance_id: &str) -> Result<ShareExportResult, String> {
+    let fingerprint = compute_instance_export_fingerprint(instance_id);
+    let now = Instant::now();
+    {
+        let cache = EXPORT_RESULT_CACHE.lock().await;
+        if let Some(entry) = cache.get(instance_id) {
+            if entry.fingerprint == fingerprint
+                && entry.expires_at > now + Duration::from_secs(30)
+            {
+                let remaining = entry.expires_at.saturating_duration_since(now).as_secs();
+                let mut res = entry.result.clone();
+                if res.is_cloud {
+                    res.expires_in_seconds = Some(remaining);
+                }
+                return Ok(res);
+            }
+        }
+    }
+
+    let mut inst = crate::services::instance_service::get_by_id(instance_id)
         .await
         .map_err(|e| format!("Failed to load instance: {}", e))?;
 
-    // If any installed entry lacks a project_id or version_id (or still has a 40-char SHA-1),
-    // or if .minecraft/mods contains unindexed .jar files from .mrpack overrides/mods/,
-    // run best-effort Modrinth SHA-1 + CurseForge Murmur2 enrichment.
-    let disk_jar_count = std::fs::read_dir(
-        paths::instances_dir()
-            .join(instance_id)
-            .join(".minecraft")
-            .join("mods"),
-    )
-    .map(|rd| {
-        rd.flatten()
-            .filter(|e| {
-                let n = e.file_name().to_string_lossy().to_lowercase();
-                (n.ends_with(".jar") || n.ends_with(".jar.disabled"))
-                    && !crate::services::companion_mod::is_managed(&n)
-            })
-            .count()
-    })
-    .unwrap_or(0);
-
-    let needs_enrichment = disk_jar_count > inst.mods.len()
-        || inst.mods.iter().any(|m| {
-            m.project_id.is_empty()
-                || m.version_id.is_empty()
-                || (m.version_id.len() == 40 && m.version_id.chars().all(|c| c.is_ascii_hexdigit()))
-        });
-    let mut inst = if needs_enrichment {
-        let _ = crate::services::modpack::enrich_mod_metadata(instance_id, None).await;
-        crate::services::instance_service::get_by_id(instance_id)
-            .await
-            .unwrap_or(inst)
-    } else {
-        inst
-    };
     // Always filter out managed companion mod jars so they never leak into share codes
-    inst.mods.retain(|m| !crate::services::companion_mod::is_managed(&m.filename));
+    inst.mods
+        .retain(|m| !crate::services::companion_mod::is_managed(&m.filename));
 
     let loader_str = match inst.loader.loader_type {
         LoaderType::Fabric => "fabric",
@@ -816,12 +1108,12 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
     }
 
     // Check if this instance was created from a Modrinth or CurseForge modpack (`source_project_id`).
-    // If so, encode the BasePackRef (`bp`) and only emit delta items added on top of the modpack.
+    // If so, encode BasePackRef (`bp`) using cached `source_version_id` & `source_icon_url` (0 network calls).
+    // For legacy modpacks installed before those fields existed, resolve once in parallel and backfill `instance.json`.
     let mut bp_ref: Option<BasePackRef> = None;
-    let mut base_pack_vids: HashSet<String> = HashSet::new();
-    let mut base_pack_pids: HashSet<String> = HashSet::new();
-    let mut base_pack_fns: HashSet<String> = HashSet::new();
-    let mut modpack_icon_url: Option<String> = None;
+    let mut modpack_icon_url: Option<String> = sanitize_icon_url(inst.source_icon_url.as_deref());
+    let mut backfill_version_id: Option<String> = None;
+    let mut backfill_icon_url: Option<String> = None;
 
     if let Some(ref pid) = inst.source_project_id {
         if !pid.is_empty() {
@@ -832,55 +1124,84 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
             } else {
                 pid.chars().all(|c| c.is_ascii_digit())
             };
-            if !is_cf {
-                // Modrinth Modpack: resolve exact Modrinth version_id & dependencies list
-                let ver_url = format!("https://api.modrinth.com/v2/project/{}/version", pid);
-                let mut resolved_ver_id = inst.source_version.clone().unwrap_or_default();
-                if let Ok(resp) = crate::util::http::HTTP.get(&ver_url).send().await {
-                    if let Ok(versions) = resp.json::<Vec<serde_json::Value>>().await {
-                        let target_v = inst.source_version.as_deref().unwrap_or("");
-                        let matched_v = versions
-                            .iter()
-                            .find(|v| {
-                                v.get("id").and_then(|s| s.as_str()) == Some(target_v)
-                                    || v.get("version_number").and_then(|s| s.as_str())
-                                        == Some(target_v)
-                            })
-                            .or_else(|| versions.first());
 
-                        if let Some(v_obj) = matched_v {
-                            if let Some(vid) = v_obj.get("id").and_then(|s| s.as_str()) {
-                                resolved_ver_id = vid.to_string();
-                            }
-                            if let Some(deps) =
-                                v_obj.get("dependencies").and_then(|d| d.as_array())
+            let need_icon =
+                sanitize_icon_url(inst.icon_custom.as_deref()).is_none() && modpack_icon_url.is_none();
+
+            if !is_cf {
+                let mut resolved_ver_id = inst
+                    .source_version_id
+                    .clone()
+                    .unwrap_or_default();
+
+                // Legacy backfill only when exact Modrinth version_id or icon_url wasn't cached yet
+                let need_ver_lookup = resolved_ver_id.is_empty();
+                if need_ver_lookup || need_icon {
+                    let target_v = inst.source_version.clone().unwrap_or_default();
+                    let ver_fut = async {
+                        if !need_ver_lookup {
+                            return None;
+                        }
+                        // Fast path: if `source_version` is already an 8-char Base62 Modrinth version ID, verify via single-version endpoint
+                        if pack_base62_8(&target_v).is_some() {
+                            let single_url = format!("https://api.modrinth.com/v2/version/{}", target_v);
+                            if let Ok(resp) = crate::util::http::HTTP
+                                .get(&single_url)
+                                .timeout(Duration::from_secs(PREVIEW_ENRICH_TIMEOUT_SECS))
+                                .send()
+                                .await
                             {
-                                for dep in deps {
-                                    if let Some(v) = dep.get("version_id").and_then(|s| s.as_str())
-                                    {
-                                        base_pack_vids.insert(v.to_string());
-                                    }
-                                    if let Some(p) = dep.get("project_id").and_then(|s| s.as_str())
-                                    {
-                                        base_pack_pids.insert(p.to_string());
-                                    }
-                                    if let Some(f) = dep.get("file_name").and_then(|s| s.as_str())
-                                    {
-                                        base_pack_fns.insert(f.to_string());
-                                    }
+                                if resp.status().is_success() {
+                                    return Some(target_v.clone());
                                 }
                             }
                         }
-                    }
-                }
-                // Also try to fetch the Modrinth modpack project's official icon_url
-                let proj_url = format!("https://api.modrinth.com/v2/project/{}", pid);
-                if let Ok(resp) = crate::util::http::HTTP.get(&proj_url).send().await {
-                    if let Ok(proj) = resp.json::<serde_json::Value>().await {
-                        modpack_icon_url = proj
-                            .get("icon_url")
+                        let ver_url = format!("https://api.modrinth.com/v2/project/{}/version", pid);
+                        let resp = crate::util::http::HTTP
+                            .get(&ver_url)
+                            .timeout(Duration::from_secs(PREVIEW_ENRICH_TIMEOUT_SECS))
+                            .send()
+                            .await
+                            .ok()?;
+                        let versions = resp.json::<Vec<serde_json::Value>>().await.ok()?;
+                        let matched_v = versions
+                            .iter()
+                            .find(|v| {
+                                v.get("id").and_then(|s| s.as_str()) == Some(target_v.as_str())
+                                    || v.get("version_number").and_then(|s| s.as_str())
+                                        == Some(target_v.as_str())
+                            })
+                            .or_else(|| versions.first())?;
+                        matched_v.get("id").and_then(|s| s.as_str()).map(|s| s.to_string())
+                    };
+
+                    let icon_fut = async {
+                        if !need_icon {
+                            return None;
+                        }
+                        let proj_url = format!("https://api.modrinth.com/v2/project/{}", pid);
+                        let resp = crate::util::http::HTTP
+                            .get(&proj_url)
+                            .timeout(Duration::from_secs(PREVIEW_ENRICH_TIMEOUT_SECS))
+                            .send()
+                            .await
+                            .ok()?;
+                        let proj = resp.json::<serde_json::Value>().await.ok()?;
+                        proj.get("icon_url")
                             .and_then(|s| s.as_str())
-                            .and_then(|u| sanitize_icon_url(Some(u)));
+                            .and_then(|u| sanitize_icon_url(Some(u)))
+                    };
+
+                    let (fetched_vid, fetched_icon) = tokio::join!(ver_fut, icon_fut);
+                    if let Some(vid) = fetched_vid {
+                        resolved_ver_id = vid.clone();
+                        backfill_version_id = Some(vid);
+                    } else if resolved_ver_id.is_empty() {
+                        resolved_ver_id = inst.source_version.clone().unwrap_or_default();
+                    }
+                    if let Some(ic) = fetched_icon {
+                        modpack_icon_url = Some(ic.clone());
+                        backfill_icon_url = Some(ic);
                     }
                 }
 
@@ -894,13 +1215,25 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
                 ));
             } else {
                 // CurseForge Modpack
-                let api_key = crate::commands::mods::resolve_cf_api_key().await.unwrap_or_else(|_| crate::commands::mods::DEFAULT_CURSEFORGE_KEY.to_string());
-                let meta = crate::services::curseforge::fetch_project_meta(&api_key, pid).await;
-                modpack_icon_url = sanitize_icon_url(meta.icon_url.as_deref());
+                if need_icon {
+                    let api_key = crate::commands::mods::resolve_cf_api_key()
+                        .await
+                        .unwrap_or_else(|_| crate::commands::mods::DEFAULT_CURSEFORGE_KEY.to_string());
+                    let meta = crate::services::curseforge::fetch_project_meta(&api_key, pid).await;
+                    if let Some(ic) = sanitize_icon_url(meta.icon_url.as_deref()) {
+                        modpack_icon_url = Some(ic.clone());
+                        backfill_icon_url = Some(ic);
+                    }
+                }
+                let cf_ver = inst
+                    .source_version_id
+                    .clone()
+                    .or_else(|| inst.source_version.clone())
+                    .unwrap_or_default();
                 bp_ref = Some(BasePackRef(
                     "c".to_string(),
                     pid.clone(),
-                    inst.source_version.clone().unwrap_or_default(),
+                    cf_ver,
                     total_mods,
                     total_shaders,
                     total_rps,
@@ -909,30 +1242,61 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
         }
     }
 
+    // Lazily persist backfilled modpack metadata so future Share clicks cost 0 network calls
+    if backfill_version_id.is_some() || backfill_icon_url.is_some() {
+        let id_owned = instance_id.to_string();
+        let bv = backfill_version_id;
+        let bi = backfill_icon_url;
+        tokio::spawn(async move {
+            let meta_path = paths::instances_dir().join(&id_owned).join("instance.json");
+            if let Ok(raw) = fs::read_to_string(&meta_path) {
+                if let Ok(mut disk_inst) = serde_json::from_str::<Instance>(&raw) {
+                    if disk_inst.source_version_id.is_none() {
+                        disk_inst.source_version_id = bv;
+                    }
+                    if disk_inst.source_icon_url.is_none() {
+                        disk_inst.source_icon_url = bi;
+                    }
+                    if let Ok(pretty) = serde_json::to_string_pretty(&disk_inst) {
+                        let _ = paths::atomic_write(&meta_path, pretty.as_bytes());
+                    }
+                }
+            }
+        });
+    }
+
     // Determine if the instance has a shareable CDN icon from its base modpack project
-    let shareable_icon = sanitize_icon_url(inst.icon_custom.as_deref())
-        .or(modpack_icon_url);
+    let shareable_icon = sanitize_icon_url(inst.icon_custom.as_deref()).or(modpack_icon_url);
 
     let minecraft_dir = paths::instances_dir().join(instance_id).join(".minecraft");
 
     let mut items = Vec::with_capacity(inst.mods.len());
-    let mut meta_items = Vec::with_capacity(inst.mods.len());
+    let mut skipped_local_count = 0usize;
     for m in &inst.mods {
-        // If we have a BasePackRef (`bp`) and this mod is an enabled entry that came with the base modpack,
-        // skip duplicating it in `items` (it is already covered by `bp`).
-        if bp_ref.is_some()
-            && m.enabled
-            && (m.source == "modpack"
-                || base_pack_vids.contains(&m.version_id)
-                || (!m.project_id.is_empty() && base_pack_pids.contains(&m.project_id))
-                || base_pack_fns.contains(&m.filename))
-        {
+        // If we have a BasePackRef (`bp`) and this mod is an unchanged enabled base-pack entry
+        // (`source == "modpack"`), skip duplicating it in `items` (it is covered by `bp`).
+        // Manually updated mods overwrite `source` to "modrinth"/"curseforge", so updates are preserved!
+        if bp_ref.is_some() && m.enabled && m.source == "modpack" {
+            continue;
+        }
+
+        // Purely local/custom jars not hosted on Modrinth or CurseForge (empty project_id with
+        // empty/local/unmatched SHA-1 version_id) cannot be downloaded by recipients. Skip them
+        // instead of emitting an unresolvable raw SHA-1 hash, and report the count to the sender.
+        let is_unresolved_local = m.project_id.is_empty()
+            && (m.version_id.is_empty()
+                || m.source == "local"
+                || (m.version_id.len() == 40
+                    && m.version_id.chars().all(|c| c.is_ascii_hexdigit())));
+        if is_unresolved_local {
+            skipped_local_count += 1;
             continue;
         }
 
         let mut ver_id = m.version_id.clone();
 
-        // For mods with empty version_id, compute SHA-1 from disk or fall back to `fn:<filename>`
+        // For entries with a project_id but missing version_id, compute cached SHA-1 off-thread
+        // or fall back to `fn:<filename>`
         if ver_id.is_empty() && !m.filename.is_empty() {
             let subdir = match m.category.as_str() {
                 "shader" | "shaders" => "shaderpacks",
@@ -941,13 +1305,9 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
                 _ => "mods",
             };
             let file_path = minecraft_dir.join(subdir).join(&m.filename);
-            if file_path.exists() {
-                if let Ok(bytes) = fs::read(&file_path) {
-                    use sha1::Digest;
-                    ver_id = format!("{:x}", sha1::Sha1::digest(&bytes));
-                }
-            }
-            if ver_id.is_empty() {
+            if let Some(h) = hash_file_sha1_cached(file_path).await {
+                ver_id = h;
+            } else {
                 ver_id = format!("fn:{}", m.filename.chars().take(120).collect::<String>());
             }
         }
@@ -955,9 +1315,10 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
         if ver_id.is_empty() {
             continue;
         }
-        let source_enum = if m.source == "curseforge"
-            || (m.source == "modpack" && ver_id.chars().all(|c| c.is_ascii_digit()))
-        {
+        let is_cf_numeric = !ver_id.is_empty()
+            && ver_id.chars().all(|c| c.is_ascii_digit())
+            && (m.project_id.is_empty() || m.project_id.chars().all(|c| c.is_ascii_digit()));
+        let source_enum = if m.source == "curseforge" || (m.source != "modrinth" && is_cf_numeric) {
             1u8 // CurseForge
         } else {
             0u8 // Modrinth
@@ -977,16 +1338,9 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
             category_enum,
             m.enabled,
         ));
-
-        let title_opt = m.title.clone();
-        meta_items.push(ShareItemMeta {
-            t: title_opt,
-            v: m.version_number.clone(),
-            i: None, // Omit redundant CDN icon URLs; preview enriches on-demand and install caches to disk
-        });
     }
 
-    let payload = ShareCodePayload {
+    let mut payload = ShareCodePayload {
         v: 1,
         n: inst.name,
         mc: inst.game_version,
@@ -995,54 +1349,123 @@ pub async fn export_instance_share_code(instance_id: &str) -> Result<String, Str
         ic: shareable_icon,
         bp: bp_ref,
         items,
-        meta: meta_items,
+        meta: Vec::new(), // Omitted for compact uploads & anti-spoofing; preview resolves authoritative metadata
+    };
+    validate_and_sanitize_payload(&mut payload)?;
+
+    // Encode once into compact Binary v3 + Zlib (shared by BOTH cloud bin3 POST and offline VML... fallback!)
+    let compressed = encode_binary_compressed(&payload)?;
+
+    // Check offline circuit-breaker before attempting network round-trip
+    let skip_cloud = {
+        let guard = CLOUD_OFFLINE_UNTIL.lock().await;
+        guard.map(|until| Instant::now() < until).unwrap_or(false)
     };
 
-    let offline_code = encode_payload(&payload)?;
+    if skip_cloud {
+        let offline_code = format!("{}{}", SHARE_CODE_PREFIX, base62_encode(&compressed));
+        return Ok(ShareExportResult {
+            code: offline_code,
+            is_cloud: false,
+            expires_in_seconds: None,
+            skipped_local_count,
+        });
+    }
 
-    // Attempt to register with Cloudflare Worker for a clean 13-character code (VML-XXXX-XXXX)
+    // Attempt to register compact bin3 payload with Cloudflare Worker for a 13-char code (`VML-XXXX-XXXX`)
+    // NOTE: Do NOT use `#[serde(alias = "ttl")]` on `expires_in` — Worker v2 emits both `expires_in` and `ttl`
+    // for backward compatibility, and serde treats an alias alongside the primary key as a duplicate field error!
     #[derive(Deserialize)]
     struct CloudflareShareResponse {
         code: String,
+        #[serde(default)]
+        expires_in: Option<u64>,
+        #[serde(default)]
+        ttl: Option<u64>,
     }
 
     let worker_url = format!("{}/v1/share", CLOUDFLARE_SHARE_API);
-    match crate::util::http::HTTP
+    let mut req = crate::util::http::HTTP
         .post(&worker_url)
-        .header("X-Vermeil-Client", VERMEIL_CLIENT_KEY)
-        .json(&payload)
-        .timeout(std::time::Duration::from_secs(3))
-        .send()
-        .await
-    {
+        .header("Content-Type", "application/octet-stream")
+        .header("X-Vermeil-Format", "bin3")
+        .body(compressed.clone())
+        .timeout(Duration::from_millis(EXPORT_CLOUD_TIMEOUT_MS));
+    if !VERMEIL_CLIENT_KEY.is_empty() {
+        req = req.header("X-Vermeil-Client", VERMEIL_CLIENT_KEY);
+    }
+
+    match req.send().await {
         Ok(resp) if resp.status().is_success() => {
             if let Ok(cf_res) = resp.json::<CloudflareShareResponse>().await {
-                if !cf_res.code.is_empty() {
-                    let mut cache = RESOLVED_PAYLOAD_CACHE.lock().await;
-                    *cache = Some((cf_res.code.clone(), payload));
-                    return Ok(cf_res.code);
+                if let Some(normalized) = normalize_cloud_code(&cf_res.code) {
+                    let ttl = cf_res
+                        .expires_in
+                        .or(cf_res.ttl)
+                        .unwrap_or(DEFAULT_CLOUD_TTL_SECS);
+                    cache_resolved_payload(normalized.clone(), payload, ttl).await;
+                    let result = ShareExportResult {
+                        code: normalized,
+                        is_cloud: true,
+                        expires_in_seconds: Some(ttl),
+                        skipped_local_count,
+                    };
+                    let mut exp_cache = EXPORT_RESULT_CACHE.lock().await;
+                    exp_cache.insert(
+                        instance_id.to_string(),
+                        CachedExport {
+                            fingerprint,
+                            result: result.clone(),
+                            expires_at: Instant::now() + Duration::from_secs(ttl),
+                        },
+                    );
+                    return Ok(result);
                 }
             }
-            Ok(offline_code)
+            let offline_code = format!("{}{}", SHARE_CODE_PREFIX, base62_encode(&compressed));
+            Ok(ShareExportResult {
+                code: offline_code,
+                is_cloud: false,
+                expires_in_seconds: None,
+                skipped_local_count,
+            })
         }
         Ok(resp) => {
             tracing::warn!(
                 "Cloudflare share endpoint returned HTTP {}, falling back to offline VML code",
                 resp.status()
             );
-            Ok(offline_code)
+            let offline_code = format!("{}{}", SHARE_CODE_PREFIX, base62_encode(&compressed));
+            Ok(ShareExportResult {
+                code: offline_code,
+                is_cloud: false,
+                expires_in_seconds: None,
+                skipped_local_count,
+            })
         }
         Err(e) => {
             tracing::warn!(
-                "Could not reach Cloudflare share endpoint ({}), falling back to offline VML code",
-                e
+                "Could not reach Cloudflare share endpoint ({}), activating {}s offline fast-path",
+                e,
+                CLOUD_OFFLINE_COOLDOWN_SECS
             );
-            Ok(offline_code)
+            {
+                let mut guard = CLOUD_OFFLINE_UNTIL.lock().await;
+                *guard = Some(Instant::now() + Duration::from_secs(CLOUD_OFFLINE_COOLDOWN_SECS));
+            }
+            let offline_code = format!("{}{}", SHARE_CODE_PREFIX, base62_encode(&compressed));
+            Ok(ShareExportResult {
+                code: offline_code,
+                is_cloud: false,
+                expires_in_seconds: None,
+                skipped_local_count,
+            })
         }
     }
 }
 
 /// Resolves a `ShareCodePayload` from an offline `VML...` code or from the Cloudflare Worker (`VML-XXXX-XXXX`).
+/// Both paths strictly enforce `validate_and_sanitize_payload()`.
 pub async fn resolve_code_payload(code: &str) -> Result<ShareCodePayload, String> {
     let clean = code.trim();
     if clean.is_empty() {
@@ -1059,68 +1482,96 @@ pub async fn resolve_code_payload(code: &str) -> Result<ShareCodePayload, String
         return decode_payload(clean);
     }
 
-    // Check in-memory cache
+    // Strictly validate short cloud code before building the request URL
+    let normalized = normalize_cloud_code(clean).ok_or_else(|| {
+        "Invalid share code format. Expected VML-XXXX-XXXX or an offline VML blueprint.".to_string()
+    })?;
+
+    // Check bounded TTL in-memory cache
     {
+        let now = Instant::now();
         let cache = RESOLVED_PAYLOAD_CACHE.lock().await;
-        if let Some((cached_code, cached_payload)) = &*cache {
-            if cached_code.eq_ignore_ascii_case(clean) {
+        if let Some((cached_payload, expires_at)) = cache.get(&normalized) {
+            if *expires_at > now {
                 return Ok(cached_payload.clone());
             }
         }
     }
 
-    // Short code (e.g. VML-XXXX-XXXX) -> fetch from Cloudflare Worker
-    let url = format!("{}/v1/share/{}", CLOUDFLARE_SHARE_API, clean);
+    // Short code (VML-XXXX-XXXX) -> fetch from Cloudflare Worker
+    let url = format!("{}/v1/share/{}", CLOUDFLARE_SHARE_API, normalized);
     let resp = crate::util::http::HTTP
         .get(&url)
         .header("X-Vermeil-Client", VERMEIL_CLIENT_KEY)
-        .timeout(std::time::Duration::from_secs(5))
+        .timeout(Duration::from_secs(4))
         .send()
         .await
-        .map_err(|e| format!("Failed to reach Vermeil Share Service: {}", e))?;
+        .map_err(|_| {
+            "Could not reach Vermeil Share Service. Check your internet connection, or ask the sender for an offline VML code.".to_string()
+        })?;
 
     if resp.status() == reqwest::StatusCode::NOT_FOUND {
-        return Err("This share code has expired or does not exist. Share codes are valid for 3 minutes.".to_string());
+        return Err("This share code has expired or does not exist.".to_string());
+    }
+
+    if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS {
+        return Err("Too many share code lookups — please wait a few seconds and try again.".to_string());
     }
 
     if !resp.status().is_success() {
         return Err(format!("Share Service returned HTTP {}", resp.status()));
     }
 
-    let payload: ShareCodePayload = resp
-        .json()
+    let body_bytes = resp
+        .bytes()
         .await
-        .map_err(|e| format!("Failed to parse share code data: {}", e))?;
+        .map_err(|e| format!("Failed to read share code response: {}", e))?;
 
-    // Cache the resolved payload
-    {
-        let mut cache = RESOLVED_PAYLOAD_CACHE.lock().await;
-        *cache = Some((clean.to_string(), payload.clone()));
-    }
+    let payload = decode_cloud_payload_bytes(&body_bytes)?;
+    cache_resolved_payload(normalized, payload.clone(), DEFAULT_CLOUD_TTL_SECS).await;
 
     Ok(payload)
 }
 
 /// Builds a `ShareCodePreview` directly from a parsed `ShareCodePayload`.
 pub fn preview_from_payload(payload: &ShareCodePayload) -> ShareCodePreview {
-    let (is_modpack, base_pack_platform, base_pack_id, mod_count, shader_count, resourcepack_count, total_count) =
-        if let Some(BasePackRef(plat, proj_id, _, bp_mods, bp_shaders, bp_rps)) = &payload.bp {
-            let total = bp_mods + bp_shaders + bp_rps;
-            let platform_str = if plat == "c" { "CurseForge" } else { "Modrinth" };
-            (true, Some(platform_str.to_string()), Some(proj_id.clone()), *bp_mods, *bp_shaders, *bp_rps, total)
-        } else {
-            let mut m = 0usize;
-            let mut s = 0usize;
-            let mut r = 0usize;
-            for item in &payload.items {
-                match item.3 {
-                    1 => s += 1,
-                    2 => r += 1,
-                    _ => m += 1,
-                }
+    let (
+        is_modpack,
+        base_pack_platform,
+        base_pack_id,
+        mod_count,
+        shader_count,
+        resourcepack_count,
+        datapack_count,
+        total_count,
+    ) = if let Some(BasePackRef(plat, proj_id, _, bp_mods, bp_shaders, bp_rps)) = &payload.bp {
+        let total = bp_mods + bp_shaders + bp_rps;
+        let platform_str = if plat == "c" { "CurseForge" } else { "Modrinth" };
+        (
+            true,
+            Some(platform_str.to_string()),
+            Some(proj_id.clone()),
+            *bp_mods,
+            *bp_shaders,
+            *bp_rps,
+            0,
+            total,
+        )
+    } else {
+        let mut m = 0usize;
+        let mut s = 0usize;
+        let mut r = 0usize;
+        let mut d = 0usize;
+        for item in &payload.items {
+            match item.3 {
+                1 => s += 1,
+                2 => r += 1,
+                3 => d += 1,
+                _ => m += 1,
             }
-            (false, None, None, m, s, r, payload.items.len())
-        };
+        }
+        (false, None, None, m, s, r, d, payload.items.len())
+    };
 
     let items = payload
         .items
@@ -1130,6 +1581,7 @@ pub fn preview_from_payload(payload: &ShareCodePayload) -> ShareCodePreview {
             let cat = match item.3 {
                 1 => "shader",
                 2 => "resourcepack",
+                3 => "datapack",
                 _ => "mod",
             };
             let src = match item.0 {
@@ -1170,10 +1622,12 @@ pub fn preview_from_payload(payload: &ShareCodePayload) -> ShareCodePreview {
         mod_count,
         shader_count,
         resourcepack_count,
+        datapack_count,
         total_count,
         is_modpack,
         base_pack_platform,
         base_pack_id,
+        offline_partial: false,
         items,
     }
 }
@@ -1190,10 +1644,11 @@ struct ModrinthBatchProject {
 
 async fn fetch_modrinth_projects_batch(
     project_ids: &[String],
-) -> HashMap<String, (String, Option<String>)> {
+    timeout_secs: u64,
+) -> Result<HashMap<String, (String, Option<String>)>, String> {
     let mut map = HashMap::new();
     if project_ids.is_empty() {
-        return map;
+        return Ok(map);
     }
     for chunk in project_ids.chunks(80) {
         let ids_json = match serde_json::to_string(chunk) {
@@ -1204,13 +1659,18 @@ async fn fetch_modrinth_projects_batch(
             "https://api.modrinth.com/v2/projects?ids={}",
             urlencoding::encode(&ids_json)
         );
-        let resp = match crate::util::http::HTTP.get(&url).send().await {
-            Ok(r) if r.status().is_success() => r,
-            _ => continue,
-        };
+        let resp = crate::util::http::HTTP
+            .get(&url)
+            .timeout(Duration::from_secs(timeout_secs))
+            .send()
+            .await
+            .map_err(|e| format!("Modrinth batch projects failed: {}", e))?;
+        if !resp.status().is_success() {
+            continue;
+        }
         if let Ok(projects) = resp.json::<Vec<ModrinthBatchProject>>().await {
             for p in projects {
-                let val = (p.title, p.icon_url);
+                let val = (p.title, sanitize_icon_url(p.icon_url.as_deref()));
                 if !p.slug.is_empty() {
                     map.insert(p.slug.clone(), val.clone());
                 }
@@ -1218,39 +1678,138 @@ async fn fetch_modrinth_projects_batch(
             }
         }
     }
-    map
+    Ok(map)
 }
 
-async fn enrich_preview_items(items: &mut [SharePreviewItem], payload: &ShareCodePayload) {
-    let mut mr_indices: Vec<(usize, String)> = Vec::new();
-    let mut cf_indices: Vec<(usize, u64)> = Vec::new();
+/// Offline-first local metadata hydration: scans existing installed `instances/*/instance.json`
+/// files to populate titles, versions, and local cached icon paths in <2 ms with 0 network calls.
+fn hydrate_preview_from_local_instances(
+    items: &mut [SharePreviewItem],
+    payload: &ShareCodePayload,
+) {
+    let inst_root = paths::instances_dir();
+    let Ok(rd) = fs::read_dir(&inst_root) else {
+        return;
+    };
 
-    for (idx, item) in items.iter().enumerate() {
-        if idx >= payload.items.len() {
-            break;
-        }
-        let raw_tuple = &payload.items[idx];
-        let raw_id = &raw_tuple.2;
-        let is_raw_id = item.name == *raw_id || item.name == raw_tuple.1 || item.name.starts_with("fn:");
-        let needs_enrich = item.version.is_none() || item.icon_url.is_none() || is_raw_id;
+    let mut by_ver: HashMap<String, (Option<String>, Option<String>, Option<String>)> =
+        HashMap::new();
+    let mut by_proj: HashMap<String, (Option<String>, Option<String>)> = HashMap::new();
 
-        if needs_enrich {
-            if raw_tuple.0 == 0 {
-                if !raw_id.starts_with("fn:") {
-                    mr_indices.push((idx, raw_id.clone()));
-                }
-            } else if raw_tuple.0 == 1 {
-                if let Ok(fid) = raw_id.parse::<u64>() {
-                    cf_indices.push((idx, fid));
-                }
+    for entry in rd.flatten() {
+        let meta_path = entry.path().join("instance.json");
+        let Ok(raw) = fs::read_to_string(&meta_path) else {
+            continue;
+        };
+        let Ok(inst) = serde_json::from_str::<Instance>(&raw) else {
+            continue;
+        };
+        for m in inst.mods {
+            if m.title.is_none() && m.icon_url.is_none() && m.local_icon_path.is_none() {
+                continue;
+            }
+            let icon = m
+                .local_icon_path
+                .filter(|p| std::path::Path::new(p).exists())
+                .or_else(|| sanitize_icon_url(m.icon_url.as_deref()));
+            if !m.version_id.is_empty() {
+                by_ver
+                    .entry(m.version_id)
+                    .or_insert_with(|| (m.title.clone(), m.version_number.clone(), icon.clone()));
+            }
+            if !m.project_id.is_empty() {
+                by_proj.entry(m.project_id).or_insert((m.title, icon));
             }
         }
     }
 
-    // 1. Modrinth enrichment
-    if !mr_indices.is_empty() {
+    if by_ver.is_empty() && by_proj.is_empty() {
+        return;
+    }
+
+    for (idx, item) in items.iter_mut().enumerate() {
+        let Some(raw_tuple) = payload.items.get(idx) else {
+            break;
+        };
+        if let Some((title, ver, icon)) = by_ver.get(&raw_tuple.2) {
+            if let Some(t) = title {
+                item.name = t.clone();
+            }
+            if item.version.is_none() {
+                if let Some(v) = ver {
+                    item.version = Some(v.clone());
+                }
+            }
+            if item.icon_url.is_none() {
+                if let Some(ic) = icon {
+                    item.icon_url = Some(ic.clone());
+                }
+            }
+        } else if !raw_tuple.1.is_empty() {
+            if let Some((title, icon)) = by_proj.get(&raw_tuple.1) {
+                if let Some(t) = title {
+                    item.name = t.clone();
+                }
+                if item.icon_url.is_none() {
+                    if let Some(ic) = icon {
+                        item.icon_url = Some(ic.clone());
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Enriches preview items in parallel (Modrinth + CurseForge via `tokio::join!`) with a strict
+/// 3-second timeout and authoritative anti-spoofing titles. Returns `true` if network enrichment
+/// failed/timed out while unresolved CDN IDs remained (`offline_partial`).
+async fn enrich_preview_items(items: &mut [SharePreviewItem], payload: &ShareCodePayload) -> bool {
+    // Stage 0: Instant offline local hydration from already-installed instances
+    hydrate_preview_from_local_instances(items, payload);
+
+    let mut mr_indices: Vec<(usize, String)> = Vec::new();
+    let mut cf_indices: Vec<(usize, u64)> = Vec::new();
+
+    for (idx, _item) in items.iter().enumerate() {
+        let Some(raw_tuple) = payload.items.get(idx) else {
+            break;
+        };
+        let raw_id = &raw_tuple.2;
+        if raw_tuple.0 == 0 {
+            if !raw_id.starts_with("fn:") {
+                mr_indices.push((idx, raw_id.clone()));
+            }
+        } else if raw_tuple.0 == 1 {
+            if let Ok(fid) = raw_id.parse::<u64>() {
+                cf_indices.push((idx, fid));
+            }
+        }
+    }
+
+    // Stage 1: Fetch Modrinth & CurseForge metadata in parallel (bounded 3s per request)
+    let mr_fut = async {
+        if mr_indices.is_empty() {
+            return (
+                HashMap::new(),
+                HashMap::new(),
+                false,
+            );
+        }
         let ver_ids: Vec<String> = mr_indices.iter().map(|(_, v)| v.clone()).collect();
-        let versions_map = fetch_modrinth_versions_batch(&ver_ids).await.unwrap_or_default();
+        let mut net_failed = false;
+        let versions_map = match fetch_modrinth_versions_batch_with_timeout(
+            &ver_ids,
+            PREVIEW_ENRICH_TIMEOUT_SECS,
+        )
+        .await
+        {
+            Ok(m) => m,
+            Err(_) => {
+                net_failed = true;
+                HashMap::new()
+            }
+        };
+
         let mut proj_ids: HashSet<String> = HashSet::new();
         for v in versions_map.values() {
             if !v.project_id.is_empty() {
@@ -1262,93 +1821,159 @@ async fn enrich_preview_items(items: &mut [SharePreviewItem], payload: &ShareCod
             if !raw_proj.is_empty() {
                 proj_ids.insert(raw_proj.clone());
             }
-            proj_ids.insert(id.clone());
+            if versions_map.get(id).is_none() {
+                proj_ids.insert(id.clone());
+            }
         }
 
         let proj_id_list: Vec<String> = proj_ids.into_iter().collect();
-        let projects_map = fetch_modrinth_projects_batch(&proj_id_list).await;
+        let projects_map = match fetch_modrinth_projects_batch(
+            &proj_id_list,
+            PREVIEW_ENRICH_TIMEOUT_SECS,
+        )
+        .await
+        {
+            Ok(m) => m,
+            Err(_) => {
+                net_failed = true;
+                HashMap::new()
+            }
+        };
+        (versions_map, projects_map, net_failed)
+    };
 
-        for (idx, ver_or_proj_id) in mr_indices {
-            if let Some(ver) = versions_map.get(&ver_or_proj_id) {
-                if items[idx].version.is_none() && !ver.version_number.is_empty() {
-                    items[idx].version = Some(ver.version_number.clone());
-                }
-                if let Some((title, icon)) = projects_map.get(&ver.project_id) {
-                    items[idx].name = title.clone();
-                    if items[idx].icon_url.is_none() {
-                        items[idx].icon_url = icon.clone();
+    let cf_fut = async {
+        if cf_indices.is_empty() {
+            return (
+                HashMap::<u64, CfBatchFileInfo>::new(),
+                HashMap::new(),
+                false,
+            );
+        }
+        let api_key = crate::commands::mods::resolve_cf_api_key()
+            .await
+            .unwrap_or_else(|_| crate::commands::mods::DEFAULT_CURSEFORGE_KEY.to_string());
+        if api_key.is_empty() {
+            return (HashMap::new(), HashMap::new(), false);
+        }
+        let file_ids: Vec<u64> = cf_indices.iter().map(|(_, fid)| *fid).collect();
+        let mut cf_files_map: HashMap<u64, CfBatchFileInfo> = HashMap::with_capacity(file_ids.len());
+        let mut net_failed = false;
+
+        for chunk in file_ids.chunks(200) {
+            match crate::util::http::HTTP
+                .post("https://api.curseforge.com/v1/mods/files")
+                .header("x-api-key", &api_key)
+                .header("Content-Type", "application/json")
+                .header("Accept", "application/json")
+                .json(&serde_json::json!({ "fileIds": chunk }))
+                .timeout(Duration::from_secs(PREVIEW_ENRICH_TIMEOUT_SECS))
+                .send()
+                .await
+            {
+                Ok(resp) if resp.status().is_success() => {
+                    if let Ok(body) = resp.json::<CfApiResponse<Vec<CfBatchFileInfo>>>().await {
+                        for f in body.data {
+                            cf_files_map.insert(f.id, f);
+                        }
                     }
-                } else if (items[idx].name == ver_or_proj_id || items[idx].name == payload.items[idx].1) && !ver.name.is_empty() {
-                    items[idx].name = ver.name.clone();
                 }
-            } else if let Some((title, icon)) = projects_map.get(&ver_or_proj_id).or_else(|| projects_map.get(&payload.items[idx].1)) {
+                Ok(_) => {}
+                Err(_) => {
+                    net_failed = true;
+                }
+            }
+        }
+
+        let cf_mod_ids: Vec<String> = cf_files_map
+            .values()
+            .filter(|f| f.mod_id > 0)
+            .map(|f| f.mod_id.to_string())
+            .collect();
+
+        let cf_projects_map = if !cf_mod_ids.is_empty() {
+            tokio::time::timeout(
+                Duration::from_secs(PREVIEW_ENRICH_TIMEOUT_SECS),
+                crate::services::curseforge::fetch_projects_meta(&api_key, &cf_mod_ids),
+            )
+            .await
+            .unwrap_or_else(|_| {
+                net_failed = true;
+                HashMap::new()
+            })
+        } else {
+            HashMap::new()
+        };
+
+        (cf_files_map, cf_projects_map, net_failed)
+    };
+
+    let ((versions_map, projects_map, mr_failed), (cf_files_map, cf_projects_map, cf_failed)) =
+        tokio::join!(mr_fut, cf_fut);
+
+    // Apply authoritative Modrinth metadata (always overrides untrusted inline meta to block spoofing)
+    for (idx, ver_or_proj_id) in mr_indices {
+        if let Some(ver) = versions_map.get(&ver_or_proj_id) {
+            if !ver.version_number.is_empty() {
+                items[idx].version = Some(ver.version_number.clone());
+            }
+            if let Some((title, icon)) = projects_map.get(&ver.project_id) {
                 items[idx].name = title.clone();
-                if items[idx].icon_url.is_none() {
-                    items[idx].icon_url = icon.clone();
+                if let Some(ic) = icon {
+                    items[idx].icon_url = Some(ic.clone());
+                }
+            } else if !ver.name.is_empty() {
+                items[idx].name = ver.name.clone();
+            }
+        } else if let Some((title, icon)) = projects_map
+            .get(&ver_or_proj_id)
+            .or_else(|| projects_map.get(&payload.items[idx].1))
+        {
+            items[idx].name = title.clone();
+            if let Some(ic) = icon {
+                items[idx].icon_url = Some(ic.clone());
+            }
+        }
+    }
+
+    // Apply authoritative CurseForge metadata
+    for (idx, fid) in cf_indices {
+        if let Some(file_info) = cf_files_map.get(&fid) {
+            if let Some(v) = file_info
+                .display_name
+                .clone()
+                .or_else(|| Some(file_info.file_name.clone()))
+            {
+                items[idx].version = Some(v);
+            }
+            if let Some(meta) = cf_projects_map.get(&file_info.mod_id.to_string()) {
+                if let Some(ref name) = meta.name {
+                    items[idx].name = name.clone();
+                }
+                if let Some(ic) = sanitize_icon_url(meta.icon_url.as_deref()) {
+                    items[idx].icon_url = Some(ic);
                 }
             }
         }
     }
 
-    // 2. CurseForge enrichment
-    if !cf_indices.is_empty() {
-        let api_key = crate::commands::mods::resolve_cf_api_key().await.unwrap_or_else(|_| crate::commands::mods::DEFAULT_CURSEFORGE_KEY.to_string());
-        if !api_key.is_empty() {
-            let file_ids: Vec<u64> = cf_indices.iter().map(|(_, fid)| *fid).collect();
-            let mut cf_files_map: HashMap<u64, CfBatchFileInfo> = HashMap::with_capacity(file_ids.len());
-            for chunk in file_ids.chunks(200) {
-                if let Ok(resp) = crate::util::http::HTTP
-                    .post("https://api.curseforge.com/v1/mods/files")
-                    .header("x-api-key", &api_key)
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .json(&serde_json::json!({ "fileIds": chunk }))
-                    .send()
-                    .await
-                {
-                    if resp.status().is_success() {
-                        if let Ok(body) = resp.json::<CfApiResponse<Vec<CfBatchFileInfo>>>().await {
-                            for f in body.data {
-                                cf_files_map.insert(f.id, f);
-                            }
-                        }
-                    }
-                }
-            }
+    let any_unresolved = items.iter().enumerate().any(|(idx, item)| {
+        payload
+            .items
+            .get(idx)
+            .map(|t| !t.2.starts_with("fn:") && (item.name == t.2 || item.name == t.1))
+            .unwrap_or(false)
+    });
 
-            let cf_mod_ids: Vec<String> = cf_files_map
-                .values()
-                .filter(|f| f.mod_id > 0)
-                .map(|f| f.mod_id.to_string())
-                .collect();
-
-            let cf_projects_map = crate::services::curseforge::fetch_projects_meta(&api_key, &cf_mod_ids).await;
-
-            for (idx, fid) in cf_indices {
-                if let Some(file_info) = cf_files_map.get(&fid) {
-                    if items[idx].version.is_none() {
-                        items[idx].version = file_info.display_name.clone().or_else(|| Some(file_info.file_name.clone()));
-                    }
-                    if let Some(meta) = cf_projects_map.get(&file_info.mod_id.to_string()) {
-                        if let Some(ref name) = meta.name {
-                            items[idx].name = name.clone();
-                        }
-                        if items[idx].icon_url.is_none() {
-                            items[idx].icon_url = meta.icon_url.clone();
-                        }
-                    }
-                }
-            }
-        }
-    }
+    (mr_failed || cf_failed) && any_unresolved
 }
 
-/// Decodes and previews a share code (supports Cloudflare `VML-XXXX-XXXX` and offline `VML1...`).
+/// Decodes and previews a share code (supports Cloudflare `VML-XXXX-XXXX` and offline `VML...`).
 pub async fn preview_share_code(code: &str) -> Result<ShareCodePreview, String> {
     let payload = resolve_code_payload(code).await?;
     let mut preview = preview_from_payload(&payload);
-    if !preview.is_modpack {
-        enrich_preview_items(&mut preview.items, &payload).await;
+    if !preview.items.is_empty() {
+        preview.offline_partial = enrich_preview_items(&mut preview.items, &payload).await;
     }
     Ok(preview)
 }
@@ -1357,6 +1982,13 @@ pub async fn preview_share_code(code: &str) -> Result<ShareCodePreview, String> 
 /// and automatically resolves any legacy 40-character SHA-1 hashes via `POST /v2/version_files`.
 async fn fetch_modrinth_versions_batch(
     version_ids: &[String],
+) -> Result<HashMap<String, crate::services::modrinth::ModrinthVersion>, String> {
+    fetch_modrinth_versions_batch_with_timeout(version_ids, 10).await
+}
+
+async fn fetch_modrinth_versions_batch_with_timeout(
+    version_ids: &[String],
+    timeout_secs: u64,
 ) -> Result<HashMap<String, crate::services::modrinth::ModrinthVersion>, String> {
     let mut map = HashMap::with_capacity(version_ids.len());
     if version_ids.is_empty() {
@@ -1378,7 +2010,12 @@ async fn fetch_modrinth_versions_batch(
     }
 
     if !sha1_ids.is_empty() {
-        if let Ok(by_hash) = crate::services::modrinth::get_versions_by_hashes(&sha1_ids).await {
+        if let Ok(Ok(by_hash)) = tokio::time::timeout(
+            Duration::from_secs(timeout_secs),
+            crate::services::modrinth::get_versions_by_hashes(&sha1_ids),
+        )
+        .await
+        {
             for (hash, ver) in by_hash {
                 map.insert(hash, ver);
             }
@@ -1393,6 +2030,7 @@ async fn fetch_modrinth_versions_batch(
         );
         let resp = crate::util::http::HTTP
             .get(&url)
+            .timeout(Duration::from_secs(timeout_secs))
             .send()
             .await
             .map_err(|e| format!("Modrinth batch versions request failed: {}", e))?;
@@ -1701,6 +2339,7 @@ pub async fn import_share_code(
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .json(&serde_json::json!({ "fileIds": chunk }))
+                .timeout(Duration::from_secs(10))
                 .send()
                 .await
                 .map_err(|e| format!("CurseForge batch files request failed: {}", e))?;
@@ -1872,10 +2511,16 @@ pub async fn import_share_code(
                 (!delta.project_id.is_empty() && m.project_id == delta.project_id)
                     || m.filename == base_fname
             }) {
-                // If the user disabled a mod that came enabled with the base modpack, rename it on disk
+                // If the user disabled an entry that came enabled with the base modpack, rename it in its category directory
                 if !delta.enabled && existing.enabled {
-                    let old_path = dest_dir_for(0).join(&existing.filename);
-                    let new_path = dest_dir_for(0).join(&delta.filename);
+                    let delta_cat = match delta.category.as_str() {
+                        "shader" | "shaders" => 1u8,
+                        "resourcepack" | "resourcepacks" => 2u8,
+                        "datapack" | "datapacks" => 3u8,
+                        _ => 0u8,
+                    };
+                    let old_path = dest_dir_for(delta_cat).join(&existing.filename);
+                    let new_path = dest_dir_for(delta_cat).join(&delta.filename);
                     let _ = fs::rename(&old_path, &new_path);
                     existing.filename = delta.filename.clone();
                     existing.enabled = false;
@@ -1918,6 +2563,8 @@ pub async fn import_share_code(
             source_project_id: None,
             source_platforms: Vec::new(),
             source_version: Some("VML1 Share Code".to_string()),
+            source_version_id: None,
+            source_icon_url: None,
             companion_enabled: crate::services::settings_service::load().await.unwrap_or_default().enable_companion_mod,
             companion_version: None,
         }
@@ -2079,12 +2726,172 @@ mod tests {
             sanitize_content_filename("../../sodium-0.6.jar", 0).unwrap(),
             "sodium-0.6.jar"
         );
+        // Strict category <-> extension enforcement
+        assert!(sanitize_content_filename("shader.jar", 1).is_err());
+        assert!(sanitize_content_filename("mod.zip", 0).is_err());
+        assert!(sanitize_content_filename("complementary.zip", 1).is_ok());
+        assert!(sanitize_content_filename("faithful.zip", 2).is_ok());
+        assert!(sanitize_content_filename("terralith.zip", 3).is_ok());
         assert!(sanitize_content_filename("CON.jar", 0).is_err());
         assert!(sanitize_content_filename("NUL.zip", 1).is_err());
         assert!(sanitize_content_filename("malware.exe", 0).is_err());
         assert!(is_allowed_cdn_url("https://cdn.modrinth.com/data/123/mod.jar"));
         assert!(!is_allowed_cdn_url("https://evil.example.com/mod.jar"));
         assert!(sanitize_icon_url(Some("https://evil.example.com/icon.png")).is_none());
+    }
+
+    #[test]
+    fn test_cloud_code_validation_blocks_path_injection() {
+        assert_eq!(
+            normalize_cloud_code("  vml-a7k9-2p4m ").as_deref(),
+            Some("VML-A7K9-2P4M")
+        );
+        assert!(normalize_cloud_code("../../admin").is_none());
+        assert!(normalize_cloud_code("VML-ABCD-EFGH?x=1").is_none());
+        assert!(normalize_cloud_code("VML-ABCD-EFG/").is_none());
+        assert!(normalize_cloud_code("VML-ABC-DEFG").is_none());
+        assert!(normalize_cloud_code("VML-ABCD-EFGH#frag").is_none());
+    }
+
+    #[test]
+    fn test_cloud_payload_validation_blocks_ssrf_and_dedups() {
+        // Malicious raw JSON that might come from a tampered cloud response
+        let raw_json = serde_json::json!({
+            "v": 1,
+            "n": "   Evil Pack   ",
+            "mc": "1.21.1",
+            "l": "Fabric",
+            "lv": "0.16.9",
+            "ic": "http://127.0.0.1:8080/ssrf-probe",
+            "bp": ["m", "../../etc/passwd", "v1", 5, 0, 0],
+            "items": [
+                [0, "AANobbMI", "8qcmuwZa", 0, true],
+                [0, "AANobbMI", "8qcmuwZa", 0, true],
+                [0, "../../evil", "bad/ver", 0, true],
+                [0, "dpProj", "dpVer123", 3, true]
+            ],
+            "meta": [
+                { "t": "Fake", "v": "1.0", "i": "https://evil.example.com/pixel.png" }
+            ]
+        });
+        let bytes = serde_json::to_vec(&raw_json).unwrap();
+        let payload = decode_cloud_payload_bytes(&bytes).expect("sanitized payload should parse");
+        assert_eq!(payload.n, "Evil Pack");
+        assert_eq!(payload.l, "fabric");
+        assert!(payload.ic.is_none(), "SSRF icon URL must be stripped");
+        assert!(payload.bp.is_none(), "Path-traversal BasePackRef must be stripped");
+        assert_eq!(payload.items.len(), 2, "Duplicate & path-traversal items must be stripped");
+        assert!(payload.meta[0].i.is_none(), "Untrusted meta icon URL must be stripped");
+
+        let preview = preview_from_payload(&payload);
+        assert_eq!(preview.mod_count, 1);
+        assert_eq!(preview.datapack_count, 1);
+        assert_eq!(preview.items[1].category, "datapack");
+    }
+
+    #[test]
+    fn test_compact_b3_cloud_payload_roundtrip() {
+        let payload = ShareCodePayload {
+            v: 1,
+            n: "Compact Cloud Pack".to_string(),
+            mc: "1.21.4".to_string(),
+            l: "neoforge".to_string(),
+            lv: Some("21.4.80".to_string()),
+            ic: Some("https://cdn.modrinth.com/data/AANobbMI/icon.png".to_string()),
+            bp: None,
+            items: vec![
+                ShareItemTuple(0, String::new(), "8qcmuwZa".to_string(), 0, true),
+                ShareItemTuple(1, String::new(), "4766090".to_string(), 0, true),
+            ],
+            meta: vec![],
+        };
+        let compressed = encode_binary_compressed(&payload).unwrap();
+        let wire = format!(
+            "b3:{}",
+            base64::engine::general_purpose::STANDARD.encode(&compressed)
+        );
+        let decoded = decode_cloud_payload_bytes(wire.as_bytes()).expect("b3 decode should succeed");
+        assert_eq!(decoded.n, "Compact Cloud Pack");
+        assert_eq!(decoded.l, "neoforge");
+        assert_eq!(decoded.items.len(), 2);
+    }
+
+    #[test]
+    fn test_invalid_loader_or_mc_rejected() {
+        let bad_loader = serde_json::json!({
+            "v": 1, "n": "Test", "mc": "1.21.1", "l": "evil-loader", "items": []
+        });
+        assert!(decode_cloud_payload_bytes(&serde_json::to_vec(&bad_loader).unwrap()).is_err());
+
+        let bad_mc = serde_json::json!({
+            "v": 1, "n": "Test", "mc": "../1.21.1", "l": "fabric", "items": []
+        });
+        assert!(decode_cloud_payload_bytes(&serde_json::to_vec(&bad_mc).unwrap()).is_err());
+    }
+
+    #[test]
+    fn test_worker_v2_response_with_both_expires_in_and_ttl_parses() {
+        #[derive(Deserialize)]
+        struct Resp {
+            code: String,
+            #[serde(default)]
+            expires_in: Option<u64>,
+            #[serde(default)]
+            ttl: Option<u64>,
+        }
+        let body = r#"{"code":"VML-RBH5-D64L","expires_at":1797647887,"expires_in":900,"ttl":900,"deduplicated":false}"#;
+        let parsed: Resp = serde_json::from_str(body).expect("must not fail on both expires_in and ttl");
+        assert_eq!(normalize_cloud_code(&parsed.code).as_deref(), Some("VML-RBH5-D64L"));
+        assert_eq!(parsed.expires_in.or(parsed.ttl), Some(900));
+    }
+
+    #[test]
+    fn test_manual_curseforge_numeric_classification_and_350_item_roundtrip() {
+        // Simulates a 355-item mixed custom instance (335 Modrinth + 20 CF "manual" numeric IDs + shaders/RPs/datapacks)
+        let mut items = Vec::with_capacity(355);
+        for i in 0..335u32 {
+            let cat = if i < 312 {
+                0u8
+            } else if i < 332 {
+                2u8
+            } else if i == 332 {
+                1u8
+            } else {
+                3u8
+            };
+            let vid = format!("{:08x}", 0x1000_0000u32 + i * 7919);
+            items.push(ShareItemTuple(0, String::new(), vid, cat, true));
+        }
+        for i in 0..20u32 {
+            items.push(ShareItemTuple(1, String::new(), format!("{}", 4_800_000 + i * 111_111), 0, true));
+        }
+        let payload = ShareCodePayload {
+            v: 1,
+            n: "Better MC Custom Test".to_string(),
+            mc: "1.20.1".to_string(),
+            l: "fabric".to_string(),
+            lv: Some("0.16.9".to_string()),
+            ic: None,
+            bp: None,
+            items: items.clone(),
+            meta: vec![],
+        };
+        let compressed = encode_binary_compressed(&payload).expect("355-item encode must succeed");
+        assert!(compressed.len() < 4096, "expected <4KB compressed, got {}", compressed.len());
+        let b3_wire = format!(
+            "b3:{}",
+            base64::engine::general_purpose::STANDARD.encode(&compressed)
+        );
+        let decoded_cloud = decode_cloud_payload_bytes(b3_wire.as_bytes()).expect("cloud decode");
+        let offline = encode_payload(&payload).expect("offline encode");
+        let decoded_offline = decode_payload(&offline).expect("offline decode");
+
+        let to_set = |v: &[ShareItemTuple]| -> HashSet<(u8, String, u8, bool)> {
+            v.iter().map(|t| (t.0, t.2.clone(), t.3, t.4)).collect()
+        };
+        assert_eq!(decoded_cloud.items.len(), 355);
+        assert_eq!(to_set(&decoded_cloud.items), to_set(&items));
+        assert_eq!(to_set(&decoded_offline.items), to_set(&items));
     }
 
     #[tokio::test]
@@ -2122,6 +2929,7 @@ mod tests {
     }
 
     #[tokio::test]
+    #[ignore = "Hits live production Cloudflare Worker; run explicitly with -- --ignored"]
     async fn test_cloudflare_worker_live_resolution() {
         let preview = preview_share_code("VML-LLRA-RJRR").await;
         if let Ok(p) = preview {

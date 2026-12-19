@@ -262,6 +262,8 @@ pub async fn create(config: CreateInstanceConfig) -> Result<Instance, Box<dyn st
         source_project_id: None,
         source_platforms: Vec::new(),
         source_version: None,
+        source_version_id: None,
+        source_icon_url: None,
         companion_enabled: settings.enable_companion_mod,
         companion_version: None,
     };

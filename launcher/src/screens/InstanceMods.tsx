@@ -228,6 +228,12 @@ function getInstalledModDisplayLoader(mod: any, instanceLoaderType?: string): st
 
 const InstanceMods: Component = () => {
   const [mainTab, setMainTab] = createSignal<InstanceTab>(initialInstanceTab() as InstanceTab || "content");
+  const [exportingShare, setExportingShare] = createSignal(false);
+  const [shareCopied, setShareCopied] = createSignal(false);
+  let shareCopiedTimer: number | undefined;
+  onCleanup(() => {
+    if (shareCopiedTimer !== undefined) window.clearTimeout(shareCopiedTimer);
+  });
 
   const instance = () => {
     const list = instances();
@@ -881,11 +887,59 @@ const InstanceMods: Component = () => {
   const [installedSelectMode, setInstalledSelectMode] = createSignal(false);
   const [selectedInstalled, setSelectedInstalled] = createSignal<Set<string>>(new Set());
   const [isDeletingInstalled, setIsDeletingInstalled] = createSignal(false);
+  let installedDragActive = false;
+  let installedDragTarget = true;
+  let installedDragConsumedClick = false;
 
   // Bulk select state
   const [selectMode, setSelectMode] = createSignal(false);
   const [selectedItems, setSelectedItems] = createSignal<Map<string, { mod: ModHit; category: string }>>(new Map());
   const [bulkInstalling, setBulkInstalling] = createSignal(false);
+  let browseDragActive = false;
+  let browseDragTarget = true;
+  let browseDragConsumedClick = false;
+
+  const setInstalledSelectedState = (modId: string, shouldSelect: boolean) => {
+    const current = selectedInstalled();
+    if (current.has(modId) === shouldSelect) return;
+    const next = new Set(current);
+    if (shouldSelect) next.add(modId);
+    else next.delete(modId);
+    setSelectedInstalled(next);
+  };
+
+  const setBrowseSelectedState = (mod: ModHit, shouldSelect: boolean) => {
+    if (isModInstalled(mod.project_id)) return;
+    const current = selectedItems();
+    if (current.has(mod.project_id) === shouldSelect) return;
+    const next = new Map(current);
+    if (shouldSelect) {
+      const cat = resolveItemCategory(mod, instance()?.loader?.type, browseFilter());
+      next.set(mod.project_id, { mod, category: cat });
+    } else {
+      next.delete(mod.project_id);
+    }
+    setSelectedItems(next);
+  };
+
+  {
+    const endDragSelect = () => {
+      installedDragActive = false;
+      browseDragActive = false;
+      window.setTimeout(() => {
+        installedDragConsumedClick = false;
+        browseDragConsumedClick = false;
+      }, 0);
+    };
+    onMount(() => {
+      window.addEventListener("mouseup", endDragSelect);
+      window.addEventListener("blur", endDragSelect);
+    });
+    onCleanup(() => {
+      window.removeEventListener("mouseup", endDragSelect);
+      window.removeEventListener("blur", endDragSelect);
+    });
+  }
 
   // Quick instance switcher dropdown in context header
   const [switcherOpen, setSwitcherOpen] = createSignal(false);
@@ -908,7 +962,14 @@ const InstanceMods: Component = () => {
           setIncompatiblePrompt(null);
           return;
         }
+        if (installedSelectMode()) {
+          installedDragActive = false;
+          setInstalledSelectMode(false);
+          setSelectedInstalled(new Set<string>());
+          return;
+        }
         if (selectMode()) {
+          browseDragActive = false;
           setSelectMode(false);
           setSelectedItems(new Map());
           return;
@@ -1492,6 +1553,10 @@ const InstanceMods: Component = () => {
    */
   const handleCardClick = (mod: ModHit) => {
     if (selectMode()) {
+      if (browseDragConsumedClick) {
+        browseDragConsumedClick = false;
+        return;
+      }
       if (!isModInstalled(mod.project_id)) toggleSelectItem(mod);
       return;
     }
@@ -2493,19 +2558,30 @@ const InstanceMods: Component = () => {
             </Show>
           </div>
           <button
-            class="inst-top-icon-btn tip-below tip-right"
+            class={`inst-top-icon-btn tip-below tip-right ${shareCopied() ? "active" : ""}`}
+            disabled={exportingShare()}
             onClick={async () => {
               const inst = instance();
-              if (!inst) return;
+              if (!inst || exportingShare()) return;
+              setExportingShare(true);
               try {
-                const code = await exportShareCode(inst.id);
-                await navigator.clipboard.writeText(code);
-                const isShort = code.startsWith("VML-") || code.startsWith("VLM-");
+                const res = await exportShareCode(inst.id);
+                await navigator.clipboard.writeText(res.code);
+                setShareCopied(true);
+                if (shareCopiedTimer !== undefined) window.clearTimeout(shareCopiedTimer);
+                shareCopiedTimer = window.setTimeout(() => setShareCopied(false), 1600);
+                const ttlMins = res.expires_in_seconds
+                  ? Math.max(1, Math.round(res.expires_in_seconds / 60))
+                  : 15;
+                const skipped = res.skipped_local_count ?? 0;
+                const skippedNote = skipped > 0
+                  ? ` (${skipped} local custom ${skipped === 1 ? "mod" : "mods"} not included)`
+                  : "";
                 showToast({
                   title: "Share Code Copied",
-                  message: isShort
-                    ? `Copied 3-minute share code (${code}) for "${inst.name}" to clipboard.`
-                    : `Copied offline share code for "${inst.name}" (${code.length} chars) to clipboard.`,
+                  message: res.is_cloud
+                    ? `Copied ${ttlMins}-minute share code (${res.code}) for "${inst.name}" to clipboard.${skippedNote}`
+                    : `Copied offline share code for "${inst.name}" (${res.code.length} chars) to clipboard.${skippedNote}`,
                   type: "success",
                 });
               } catch (e: any) {
@@ -2514,12 +2590,21 @@ const InstanceMods: Component = () => {
                   message: typeof e === "string" ? e : e?.message || "Could not generate share code",
                   type: "error",
                 });
+              } finally {
+                setExportingShare(false);
               }
             }}
-            data-tip="Copy share code"
+            data-tip={exportingShare() ? "Generating share code..." : shareCopied() ? "Copied!" : "Copy share code"}
             aria-label="Copy instance share code"
           >
-            <IconShare2 />
+            <Show
+              when={!exportingShare()}
+              fallback={<span class="spin-icon"><IconReload /></span>}
+            >
+              <Show when={!shareCopied()} fallback={<IconCheck />}>
+                <IconShare2 />
+              </Show>
+            </Show>
           </button>
           <button
             class={`inst-top-icon-btn tip-below tip-right ${pinnedInstanceIds().includes(instance()?.id ?? "") ? "active" : ""}`}
@@ -3461,12 +3546,27 @@ const InstanceMods: Component = () => {
                 <div
                   class={`inst-ledger-row ${activeInspectKey() === `inst:${mod.id}` ? "active-inspect" : ""} ${isSelected() ? "is-selected-del" : ""} ${!mod.enabled ? "is-disabled" : ""}`}
                   style={{ opacity: isDeletingInstalled() && selectedInstalled().has(mod.id) ? "0.4" : undefined }}
+                  onMouseDown={(e) => {
+                    if (!installedSelectMode() || e.button !== 0) return;
+                    if ((e.target as HTMLElement).closest("button, input, label")) return;
+                    e.preventDefault();
+                    installedDragActive = true;
+                    installedDragTarget = !selectedInstalled().has(mod.id);
+                    installedDragConsumedClick = true;
+                    setInstalledSelectedState(mod.id, installedDragTarget);
+                  }}
+                  onMouseEnter={(e) => {
+                    if (installedSelectMode() && installedDragActive && (e.buttons & 1) === 1) {
+                      setInstalledSelectedState(mod.id, installedDragTarget);
+                    }
+                  }}
                   onClick={() => {
                     if (installedSelectMode()) {
-                      const s = new Set(selectedInstalled());
-                      if (s.has(mod.id)) s.delete(mod.id);
-                      else s.add(mod.id);
-                      setSelectedInstalled(s);
+                      if (installedDragConsumedClick) {
+                        installedDragConsumedClick = false;
+                        return;
+                      }
+                      setInstalledSelectedState(mod.id, !selectedInstalled().has(mod.id));
                       return;
                     }
                     handleInstalledCardClick(mod);
@@ -3754,6 +3854,22 @@ const InstanceMods: Component = () => {
                   return (
                   <div
                     class={`inst-ledger-row ${activeInspectKey() === `browse:${mod.project_id}` ? "active-inspect" : ""} ${isSel() ? "is-selected" : ""}`}
+                    onMouseDown={(e) => {
+                      if (!selectMode() || e.button !== 0) return;
+                      if ((e.target as HTMLElement).closest("button, input, label")) return;
+                      e.preventDefault();
+                      browseDragActive = true;
+                      browseDragTarget = isModInstalled(mod.project_id)
+                        ? true
+                        : !selectedItems().has(mod.project_id);
+                      browseDragConsumedClick = true;
+                      setBrowseSelectedState(mod, browseDragTarget);
+                    }}
+                    onMouseEnter={(e) => {
+                      if (selectMode() && browseDragActive && (e.buttons & 1) === 1) {
+                        setBrowseSelectedState(mod, browseDragTarget);
+                      }
+                    }}
                     onClick={() => handleCardClick(mod)}
                   >
                     <Show when={selectMode() && !isModInstalled(mod.project_id)}>

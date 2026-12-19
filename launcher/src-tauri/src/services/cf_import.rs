@@ -93,6 +93,8 @@ pub async fn import_zip(
     zip_path: &str,
     api_key: &str,
     mut source_project_id: Option<String>,
+    source_version_id: Option<String>,
+    mut source_icon_url: Option<String>,
     mut project_icon: Option<String>,
     window: Option<tauri::WebviewWindow>,
 ) -> Result<Instance, String> {
@@ -163,9 +165,14 @@ pub async fn import_zip(
                 if source_project_id.is_none() {
                     source_project_id = Some(hit.project_id.clone());
                 }
-                if project_icon.is_none() {
+                if project_icon.is_none() || source_icon_url.is_none() {
                     if let Some(ref icon_url) = hit.icon_url {
-                        project_icon = crate::services::icon_cache::cache_remote_icon(icon_url).await;
+                        if source_icon_url.is_none() {
+                            source_icon_url = crate::services::share_code::sanitize_icon_url(Some(icon_url));
+                        }
+                        if project_icon.is_none() {
+                            project_icon = crate::services::icon_cache::cache_remote_icon(icon_url).await;
+                        }
                     }
                 }
             }
@@ -238,6 +245,8 @@ pub async fn import_zip(
         source_project_id,
         source_platforms,
         source_version: manifest.version.clone(),
+        source_version_id,
+        source_icon_url,
         companion_enabled: crate::services::settings_service::load().await.unwrap_or_default().enable_companion_mod,
         companion_version: None,
     };
