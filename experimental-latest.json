@@ -1,23 +1,23 @@
 {
-  "version": "0.1.0-alpha.25",
-  "notes": "## 0.1.0 (Alpha Build 25)\n\n### Added\n\n- Click-and-drag paint multi-selection in both Browse and Installed modes on the Instance screen (hold left-click and hover across rows to select or deselect)\n- Offline local metadata lookup and clear offline preview notice when scanning share codes without an internet connection\n\n### Changed\n\n- Overhauled the Share Code pipeline with compact binary payloads, instant repeat-copy caching, cached modpack version/icon metadata, 15-minute cloud code expiry, and fast offline fallback\n- Parallelized Modrinth and CurseForge metadata lookups during Share Code previews so large 300+ mod packs scan in under a second\n- Centered the empty Downloads transfer stage with quick navigation actions and ambient voxel embers\n\n### Fixed\n\n- Hardened cloud Share Code resolution with strict payload validation, URL/icon allowlisting, extension checks, and item deduplication matching the offline codec\n- Fixed CurseForge mods marked as manual inside modpacks being misclassified as Modrinth during Share Code export\n- Fixed unshareable local custom jars showing raw SHA-1 hashes in Share Code previews; local-only jars are now cleanly skipped and reported in the copy toast\n- Fixed disabled modpack delta items, datapack category labels, and double-click races on the Share button\n- Fixed sluggish Downloads history clearing by batching UI state updates and deferring disk persistence",
-  "pub_date": "2026-12-19T03:10:57.578Z",
+  "version": "0.1.0-alpha.26",
+  "notes": "## 0.1.0 (Alpha Build 26)\n\n### Changed\n\n- Redesigned Settings with a centered sidebar rail (`Launch & Hardware`, `Game Defaults`, `Storage & Network`, `Appearance`, `Behavior & Sync`, `Keybinds`, and `About`) so window, resolution, memory, GC, and Java defaults are immediately accessible without scrolling\n- Organized Game Defaults into focused sub-tabs (`Video`, `Controls & Assist`, `Audio Mixer`, `Per-Instance`) and moved Launcher Window Size into Appearance\n- Replaced circular status dots across the titlebar, Downloads, Account, Home, Skins, Library, Setup/Import, and Instance screens with consistent rounded-square indicators (`--radius-dot`)\n\n### Fixed\n\n- Fixed mid-splash window distortion when launching Minecraft maximized by passing `-Dvermeil.startMaximized=true` to Vermeil Companion, polling the window handle every 30ms, and skipping redundant maximize calls if the window is already maximized",
+  "pub_date": "2026-12-19T20:14:57.694Z",
   "platforms": {
-    "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkgxNnloUHdpVFJRU2xrOWxxeEpGbk50TVlmc3lHK2c5V0tUWi9tWGRkODYwSUh3M05DRmtyRnVEcnNhYURDaFVBcFQxWWI1dC9uL0ZBSmZ5K3luSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODQ3CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV94NjQtc2V0dXAuZXhlCnk3SXV6QytmYmtTdmJ6M0dMQ3FPUUMwMGxHQ0ZvNGVjTUNaSjJwbUxIbHJLR016UWNlSWJaWUdoOHlqTXR2NXU5aWJnaW93Z05OaE5ZNlJMT0tYckR3PT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_x64-setup.exe"
-    },
-    "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkgxNnloUHdpVFJRU2xrOWxxeEpGbk50TVlmc3lHK2c5V0tUWi9tWGRkODYwSUh3M05DRmtyRnVEcnNhYURDaFVBcFQxWWI1dC9uL0ZBSmZ5K3luSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODQ3CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV94NjQtc2V0dXAuZXhlCnk3SXV6QytmYmtTdmJ6M0dMQ3FPUUMwMGxHQ0ZvNGVjTUNaSjJwbUxIbHJLR016UWNlSWJaWUdoOHlqTXR2NXU5aWJnaW93Z05OaE5ZNlJMT0tYckR3PT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_x64-setup.exe"
-    },
     "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkJ3ZGtyRzFEcFZ5Y0s3U3ZqTEhiWGFBcERQckxqbGg1T0RHZDBvNHhkL0RVbHNHazd6ekhuTXc0eU1jMmRMQ3REWWNhbGdFMzc1UWNtRDh3TVN1cVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODUyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV9hbWQ2NC5BcHBJbWFnZQpBQktPaGNjTUtEZDFuRXh3am5uNTMvejc4aFpVb1k1ejRuVWlRVXFWTzFwYnJDU01IM1ExYTgybC9yMEk1RjMzdmhYMUVJa3VIRmg3NHVpVDhjS2FBdz09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkIyMUxqN2ZvNVVDNS8yQUI2amxqdEdLM3BSWmxoampQOVZMOStnSE1melFNbVNKVFFMZFpqQ01NWFFRKzQ4cFNyUDVtMS82aDdTdis2MUo3d3hsWkFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzExMTgzCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNl9hbWQ2NC5BcHBJbWFnZQpWSU04bExtTWFzSE5ib3hRVDFhTE1zbmhPL0ttRmw4TkNuQSsyTTdERFZqQ2s5bURTWVFuY25VS3pPeGt1RHpsdUY5bk4yelBSbzYvUnpJYXZseDFCQT09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.26/Vermeil_0.1.0-alpha.26_amd64.AppImage"
     },
     "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkJ3ZGtyRzFEcFZ5Y0s3U3ZqTEhiWGFBcERQckxqbGg1T0RHZDBvNHhkL0RVbHNHazd6ekhuTXc0eU1jMmRMQ3REWWNhbGdFMzc1UWNtRDh3TVN1cVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODUyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV9hbWQ2NC5BcHBJbWFnZQpBQktPaGNjTUtEZDFuRXh3am5uNTMvejc4aFpVb1k1ejRuVWlRVXFWTzFwYnJDU01IM1ExYTgybC9yMEk1RjMzdmhYMUVJa3VIRmg3NHVpVDhjS2FBdz09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_amd64.AppImage"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkIyMUxqN2ZvNVVDNS8yQUI2amxqdEdLM3BSWmxoampQOVZMOStnSE1melFNbVNKVFFMZFpqQ01NWFFRKzQ4cFNyUDVtMS82aDdTdis2MUo3d3hsWkFJPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzExMTgzCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNl9hbWQ2NC5BcHBJbWFnZQpWSU04bExtTWFzSE5ib3hRVDFhTE1zbmhPL0ttRmw4TkNuQSsyTTdERFZqQ2s5bURTWVFuY25VS3pPeGt1RHpsdUY5bk4yelBSbzYvUnpJYXZseDFCQT09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.26/Vermeil_0.1.0-alpha.26_amd64.AppImage"
+    },
+    "windows-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhSN0E4enl0blk0RWh4RUwxQ0RRQU5rRFIyNnJYYVFEMVZScGg3eUo0NUl0RXB2SzlKWDZlWlovckdnZDlnaCtUdEZrSXlUZXZRWGtNb2hRbWJsNGdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzExMjk0CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNl94NjQtc2V0dXAuZXhlCmZkR044MHlIWmhxTnUwVUJzOURFdjZ2MkdjY0drQ1ZpUG11Q0lFNjJmUitZY0tnem1FK0ZOVHNFd2F6RVBOSUVheHlBdUFuL0NaSUpNMDU2Rk1IYkFBPT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.26/Vermeil_0.1.0-alpha.26_x64-setup.exe"
+    },
+    "windows-x86_64-nsis": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhSN0E4enl0blk0RWh4RUwxQ0RRQU5rRFIyNnJYYVFEMVZScGg3eUo0NUl0RXB2SzlKWDZlWlovckdnZDlnaCtUdEZrSXlUZXZRWGtNb2hRbWJsNGdFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NzExMjk0CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNl94NjQtc2V0dXAuZXhlCmZkR044MHlIWmhxTnUwVUJzOURFdjZ2MkdjY0drQ1ZpUG11Q0lFNjJmUitZY0tnem1FK0ZOVHNFd2F6RVBOSUVheHlBdUFuL0NaSUpNMDU2Rk1IYkFBPT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.26/Vermeil_0.1.0-alpha.26_x64-setup.exe"
     }
   }
 }
