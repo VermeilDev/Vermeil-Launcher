@@ -1,23 +1,23 @@
 {
-  "version": "0.1.0-alpha.24",
-  "notes": "## 0.1.0 (Alpha Build 24)\n\n### Added\n\n- Weekly playtime tracking on the Account screen with a Monday–Sunday activity chart, live in-game session updates, and monotonic Google Drive sync\n- Clickable titlebar Running status pill that jumps directly to the active instance page\n- Smooth 180-degree back-view camera orbit when switching to the Capes & Wings tab in Skins\n- Shared persistent voxel ember field that keeps particle positions continuous across screens\n\n### Changed\n\n- Unified the Account screen into consistent panels with centered wide-window alignment, horizontal Cloud Sync controls, and bounded multi-account scrolling with search filtering at 6+ profiles\n- Replaced the disconnected titlebar account dropdown with an expanding account capsule\n- Reworked Cape Studio into a cleaner two-column workbench with in-place 3D texture uploads and cached custom cape decoding to eliminate Skins tab and studio open lag\n- Updated the Vermeil Companion inspector to show all published release changelogs\n\n### Fixed\n\n- Patched frontend dependency advisories across `solid-js`, `vite`, `source-map-js`, and `semver`",
-  "pub_date": "2026-12-18T02:05:53.303Z",
+  "version": "0.1.0-alpha.25",
+  "notes": "## 0.1.0 (Alpha Build 25)\n\n### Added\n\n- Click-and-drag paint multi-selection in both Browse and Installed modes on the Instance screen (hold left-click and hover across rows to select or deselect)\n- Offline local metadata lookup and clear offline preview notice when scanning share codes without an internet connection\n\n### Changed\n\n- Overhauled the Share Code pipeline with compact binary payloads, instant repeat-copy caching, cached modpack version/icon metadata, 15-minute cloud code expiry, and fast offline fallback\n- Parallelized Modrinth and CurseForge metadata lookups during Share Code previews so large 300+ mod packs scan in under a second\n- Centered the empty Downloads transfer stage with quick navigation actions and ambient voxel embers\n\n### Fixed\n\n- Hardened cloud Share Code resolution with strict payload validation, URL/icon allowlisting, extension checks, and item deduplication matching the offline codec\n- Fixed CurseForge mods marked as manual inside modpacks being misclassified as Modrinth during Share Code export\n- Fixed unshareable local custom jars showing raw SHA-1 hashes in Share Code previews; local-only jars are now cleanly skipped and reported in the copy toast\n- Fixed disabled modpack delta items, datapack category labels, and double-click races on the Share button\n- Fixed sluggish Downloads history clearing by batching UI state updates and deferring disk persistence",
+  "pub_date": "2026-12-19T03:10:57.578Z",
   "platforms": {
-    "linux-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhvRnN4dUtNK3M2ZW1rWGhSTVJER29hR01CSkxqUHc1dm1zTUhNQm9PL3l2MU9JYWdPSVRxbDBiYjErRmlETExkMzlvTWN4bUgrSGtTWjBtdkZGTlFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTU5NDAzCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNF9hbWQ2NC5BcHBJbWFnZQo1Zk9CQi9uamZYY1J0NC9VTk8zOER2VFl2cCs5YjhENUVuc3c5UUVONXhna3hnMGgxMitBSmRBb055YmNtWWF2U0xRcld3REprMnZZT0VPSGtxVFVEZz09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.24/Vermeil_0.1.0-alpha.24_amd64.AppImage"
-    },
-    "linux-x86_64-appimage": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkhvRnN4dUtNK3M2ZW1rWGhSTVJER29hR01CSkxqUHc1dm1zTUhNQm9PL3l2MU9JYWdPSVRxbDBiYjErRmlETExkMzlvTWN4bUgrSGtTWjBtdkZGTlFFPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTU5NDAzCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNF9hbWQ2NC5BcHBJbWFnZQo1Zk9CQi9uamZYY1J0NC9VTk8zOER2VFl2cCs5YjhENUVuc3c5UUVONXhna3hnMGgxMitBSmRBb055YmNtWWF2U0xRcld3REprMnZZT0VPSGtxVFVEZz09Cg==",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.24/Vermeil_0.1.0-alpha.24_amd64.AppImage"
-    },
     "windows-x86_64": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkNURXRGeEhRdmZ6YzFkOXoxTFJkRmoxaitLak96cjQxOGpFc1lWRjZvWm5nQU5UbzZHa21BSjI0a1N0K0pSR0hnNmdrV0t6ckZGdUwvL1VHYTVuT2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTU5NTUwCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNF94NjQtc2V0dXAuZXhlCitjOXNoUHk4UVNPRVhrcTh2OUw1OW9TSkpTV05VOUVFelc0R093TnREZkpKZmFBQlY0K0Exc3Q1L3JGQ05CVGtaazhYVEdLa0hEejJaV09tQklDS0RnPT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.24/Vermeil_0.1.0-alpha.24_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkgxNnloUHdpVFJRU2xrOWxxeEpGbk50TVlmc3lHK2c5V0tUWi9tWGRkODYwSUh3M05DRmtyRnVEcnNhYURDaFVBcFQxWWI1dC9uL0ZBSmZ5K3luSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODQ3CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV94NjQtc2V0dXAuZXhlCnk3SXV6QytmYmtTdmJ6M0dMQ3FPUUMwMGxHQ0ZvNGVjTUNaSjJwbUxIbHJLR016UWNlSWJaWUdoOHlqTXR2NXU5aWJnaW93Z05OaE5ZNlJMT0tYckR3PT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_x64-setup.exe"
     },
     "windows-x86_64-nsis": {
-      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkNURXRGeEhRdmZ6YzFkOXoxTFJkRmoxaitLak96cjQxOGpFc1lWRjZvWm5nQU5UbzZHa21BSjI0a1N0K0pSR0hnNmdrV0t6ckZGdUwvL1VHYTVuT2c4PQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NTU5NTUwCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNF94NjQtc2V0dXAuZXhlCitjOXNoUHk4UVNPRVhrcTh2OUw1OW9TSkpTV05VOUVFelc0R093TnREZkpKZmFBQlY0K0Exc3Q1L3JGQ05CVGtaazhYVEdLa0hEejJaV09tQklDS0RnPT0K",
-      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.24/Vermeil_0.1.0-alpha.24_x64-setup.exe"
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkgxNnloUHdpVFJRU2xrOWxxeEpGbk50TVlmc3lHK2c5V0tUWi9tWGRkODYwSUh3M05DRmtyRnVEcnNhYURDaFVBcFQxWWI1dC9uL0ZBSmZ5K3luSWdZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODQ3CWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV94NjQtc2V0dXAuZXhlCnk3SXV6QytmYmtTdmJ6M0dMQ3FPUUMwMGxHQ0ZvNGVjTUNaSjJwbUxIbHJLR016UWNlSWJaWUdoOHlqTXR2NXU5aWJnaW93Z05OaE5ZNlJMT0tYckR3PT0K",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_x64-setup.exe"
+    },
+    "linux-x86_64": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkJ3ZGtyRzFEcFZ5Y0s3U3ZqTEhiWGFBcERQckxqbGg1T0RHZDBvNHhkL0RVbHNHazd6ekhuTXc0eU1jMmRMQ3REWWNhbGdFMzc1UWNtRDh3TVN1cVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODUyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV9hbWQ2NC5BcHBJbWFnZQpBQktPaGNjTUtEZDFuRXh3am5uNTMvejc4aFpVb1k1ejRuVWlRVXFWTzFwYnJDU01IM1ExYTgybC9yMEk1RjMzdmhYMUVJa3VIRmg3NHVpVDhjS2FBdz09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_amd64.AppImage"
+    },
+    "linux-x86_64-appimage": {
+      "signature": "dW50cnVzdGVkIGNvbW1lbnQ6IHNpZ25hdHVyZSBmcm9tIHRhdXJpIHNlY3JldCBrZXkKUlVTWktzRk9GWTJGTkJ3ZGtyRzFEcFZ5Y0s3U3ZqTEhiWGFBcERQckxqbGg1T0RHZDBvNHhkL0RVbHNHazd6ekhuTXc0eU1jMmRMQ3REWWNhbGdFMzc1UWNtRDh3TVN1cVFZPQp0cnVzdGVkIGNvbW1lbnQ6IHRpbWVzdGFtcDoxNzk3NjQ5ODUyCWZpbGU6VmVybWVpbF8wLjEuMC1hbHBoYS4yNV9hbWQ2NC5BcHBJbWFnZQpBQktPaGNjTUtEZDFuRXh3am5uNTMvejc4aFpVb1k1ejRuVWlRVXFWTzFwYnJDU01IM1ExYTgybC9yMEk1RjMzdmhYMUVJa3VIRmg3NHVpVDhjS2FBdz09Cg==",
+      "url": "https://github.com/VermeilDev/Vermeil-Launcher/releases/download/v0.1.0-alpha.25/Vermeil_0.1.0-alpha.25_amd64.AppImage"
     }
   }
 }
