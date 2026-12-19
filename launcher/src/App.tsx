@@ -243,14 +243,13 @@ let saveTimeout: ReturnType<typeof setTimeout> | null = null;
 function persistDownloads(immediate = false) {
   if (saveTimeout) clearTimeout(saveTimeout);
   const doSave = () => {
+    saveTimeout = null;
     const completed = downloads().filter(d => d.status !== "downloading").slice(0, 200);
     saveDownloadHistory(JSON.stringify(completed)).catch(() => {});
   };
-  if (immediate) {
-    doSave();
-  } else {
-    saveTimeout = setTimeout(doSave, 300);
-  }
+  // Defer even immediate persists by a tick so UI state transitions (e.g. Clear History)
+  // paint instantaneously before JSON serialization & Tauri IPC disk I/O run.
+  saveTimeout = setTimeout(doSave, immediate ? 0 : 300);
 }
 
 // Active download queue toast tracking
@@ -1244,7 +1243,7 @@ const App: Component = () => {
 
   const showAmbientBackdrop = () => {
     const s = activeScreen();
-    return s === "library" || s === "create-choose" || s === "account";
+    return s === "library" || s === "create-choose" || s === "account" || s === "downloads";
   };
 
   return (

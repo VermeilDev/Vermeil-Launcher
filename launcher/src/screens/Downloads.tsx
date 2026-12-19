@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, For, Show, createMemo, createSignal, createEffect, onMount, onCleanup } from "solid-js";
+import { Component, For, Show, batch, createMemo, createSignal, createEffect, onMount, onCleanup } from "solid-js";
 import {
   downloads,
   clearDownloadHistory,
@@ -109,10 +109,11 @@ function resolveEntryLoader(dl: DownloadEntry, inst?: ReturnType<typeof resolveE
 }
 
 const Downloads: Component = () => {
-  const activeDownloads = () => downloads().filter((d) => d.status === "downloading");
-  const history = () => downloads().filter((d) => d.status !== "downloading");
-  const hasAnyActive = () =>
-    activeInstall().active || Boolean(activeInstallTask()) || activeDownloads().length > 0;
+  const activeDownloads = createMemo(() => downloads().filter((d) => d.status === "downloading"));
+  const history = createMemo(() => downloads().filter((d) => d.status !== "downloading"));
+  const hasAnyActive = createMemo(() =>
+    activeInstall().active || Boolean(activeInstallTask()) || activeDownloads().length > 0
+  );
 
   const [filter, setFilter] = createSignal<string>("all");
   const [onlyFailed, setOnlyFailed] = createSignal(false);
@@ -181,10 +182,16 @@ const Downloads: Component = () => {
     return filteredHistory().slice(start, start + size);
   });
 
-  const countForCategory = (cat: string) => {
-    if (cat === "all") return history().length;
-    return history().filter((d) => d.category === cat).length;
-  };
+  const categoryCounts = createMemo(() => {
+    const list = history();
+    const counts: Record<string, number> = { all: list.length };
+    for (const d of list) {
+      counts[d.category] = (counts[d.category] ?? 0) + 1;
+    }
+    return counts;
+  });
+
+  const countForCategory = (cat: string) => categoryCounts()[cat] ?? 0;
 
   const handleClearClick = () => {
     if (!confirmClear()) {
@@ -193,14 +200,19 @@ const Downloads: Component = () => {
       clearResetTimer = window.setTimeout(() => setConfirmClear(false), 3500);
       return;
     }
-    if (clearResetTimer !== undefined) clearTimeout(clearResetTimer);
-    setConfirmClear(false);
-    clearDownloadHistory();
-    setFilter("all");
-    setOnlyFailed(false);
-    setSearch("");
-    setPage(1);
-    setDockPagination(null);
+    if (clearResetTimer !== undefined) {
+      clearTimeout(clearResetTimer);
+      clearResetTimer = undefined;
+    }
+    batch(() => {
+      setConfirmClear(false);
+      setFilter("all");
+      setOnlyFailed(false);
+      setSearch("");
+      setPage(1);
+      setDockPagination(null);
+      clearDownloadHistory();
+    });
   };
 
   // Active orchestrator install (modpack, instance prep, loader install)
@@ -383,7 +395,7 @@ const Downloads: Component = () => {
 
             <button
               type="button"
-              class={`btn btn--sm ${confirmClear() ? "btn--danger" : "btn--subtle"}`}
+              class={`btn btn--sm dl-clear-btn ${confirmClear() ? "btn--danger" : "btn--subtle"}`}
               onClick={handleClearClick}
               onBlur={() => setConfirmClear(false)}
             >
@@ -567,14 +579,32 @@ const Downloads: Component = () => {
       <Show
         when={history().length > 0}
         fallback={
-          <div class="dl-empty-stage">
-            <div class="dl-empty-icon">
-              <IconDownload />
+          <div class="dl-empty-wrap">
+            <div class="dl-empty-stage">
+              <div class="dl-empty-icon">
+                <IconDownload />
+              </div>
+              <div class="dl-empty-title">No transfer history yet</div>
+              <p class="dl-empty-desc">
+                Mods, shaders, resource packs, modpacks, and Java runtimes you install will be recorded here.
+              </p>
+              <div class="dl-empty-actions">
+                <button
+                  type="button"
+                  class="btn btn--sm btn--primary"
+                  onClick={() => setActiveScreen("create-modpack")}
+                >
+                  Browse Modpacks
+                </button>
+                <button
+                  type="button"
+                  class="btn btn--sm btn--neutral"
+                  onClick={() => setActiveScreen("library")}
+                >
+                  Open Library
+                </button>
+              </div>
             </div>
-            <div class="dl-empty-title">No transfer history yet</div>
-            <p class="dl-empty-desc">
-              Mods, shaders, resource packs, modpacks, and Java runtimes you install will be recorded here.
-            </p>
           </div>
         }
       >

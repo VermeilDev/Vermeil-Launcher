@@ -5574,6 +5574,7 @@
 .downloads-screen {
   display: flex;
   flex-direction: column;
+  flex: 1;
   gap: var(--space-4);
   max-width: var(--screen-max-width, 1380px);
   width: 100%;
@@ -5658,6 +5659,10 @@
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
+}
+.dl-clear-btn {
+  min-width: 112px;
+  justify-content: center;
 }
 
 /* Compact recessed search box */
@@ -6294,20 +6299,42 @@
 }
 
 /* Empty state */
+.dl-empty-wrap {
+  flex: 1;
+  min-height: 280px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px 0 48px;
+}
 .dl-empty-stage {
   background: var(--surface-panel);
-  border: 1px dashed var(--border-strong);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  padding: 56px 24px;
+  width: 100%;
+  max-width: 440px;
+  padding: 36px 28px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 8px;
   text-align: center;
+  box-sizing: border-box;
 }
 .dl-empty-stage--compact {
+  max-width: none;
   padding: 36px 24px;
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+.dl-empty-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 8px;
+  flex-wrap: wrap;
 }
 .dl-empty-icon {
   width: 44px;

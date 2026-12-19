@@ -899,7 +899,8 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
 
 /* The Library screen uses flex column flow so the secondary bento deck (Screenshots + Hub)
    anchors cleanly to the bottom of the viewport on tall/widescreen displays without leaving empty space. */
-.content.screen-library {
+.content.screen-library,
+.content.screen-downloads {
   display: flex;
   flex-direction: column;
 }
