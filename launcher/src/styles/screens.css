@@ -1261,7 +1261,7 @@
   right: 3px;
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-dot);
   background: var(--accent);
   box-shadow: 0 0 4px var(--accent);
 }
@@ -1720,7 +1720,7 @@
 .hero-eyebrow-dot {
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-dot);
   background: var(--accent);
 }
 .hero-eyebrow-dot--ok {
@@ -1767,9 +1767,9 @@
   color: var(--success);
 }
 .hero-tag-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 
@@ -1897,7 +1897,7 @@
 .hero-callout-node {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-dot);
   border: 1.5px solid rgba(255, 255, 255, 0.34);
   background: var(--surface-base);
   transition: border-color 0.18s ease, background 0.18s ease, box-shadow 0.18s ease, transform 0.18s var(--ease-out);
@@ -1975,9 +1975,9 @@
 
 .seg-online-dot {
   display: inline-block;
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: var(--success);
   margin-left: 5px;
   vertical-align: middle;
@@ -2153,9 +2153,9 @@
   color: var(--success);
 }
 .sw-live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: var(--success);
 }
 
@@ -3986,9 +3986,9 @@
   color: var(--text-faint);
 }
 .acct-badge-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 
@@ -4444,9 +4444,9 @@
 }
 
 .acct-trust-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: var(--success);
 }
 
@@ -4618,7 +4618,7 @@
 .account-badge-dot {
   width: 6px;
   height: 6px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--radius-dot);
   background: var(--accent);
   box-shadow: 0 0 6px var(--accent-glow);
   animation: accountSquareDotBlink 1.4s ease-in-out infinite;
@@ -5076,9 +5076,9 @@
 }
 
 .bento-badge-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: #10b981;
   box-shadow: 0 0 6px #10b981;
   animation: bentoDotPulse 2.4s infinite ease-in-out;
@@ -5643,7 +5643,7 @@
 .dl-status-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 .dl-status-pill--active .dl-status-dot {
@@ -6166,7 +6166,7 @@
 .dl-type-dot {
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-dot);
   background: var(--text-faint);
   flex-shrink: 0;
 }
@@ -7223,9 +7223,9 @@
   text-transform: uppercase;
 }
 .cape-live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 
@@ -10237,7 +10237,7 @@
 .setup-status-dot {
   width: 6px;
   height: 6px;
-  border-radius: 50%;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 

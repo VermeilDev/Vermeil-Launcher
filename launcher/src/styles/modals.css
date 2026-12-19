@@ -896,10 +896,10 @@
 .java-status-badge::before {
   content: "";
   display: inline-block;
-  width: 4px;
-  height: 4px;
+  width: 5px;
+  height: 5px;
   background: currentColor;
-  border-radius: var(--radius-xs);
+  border-radius: 1px;
 }
 .java-status-badge--ready {
   color: var(--success);
@@ -1238,7 +1238,7 @@
 .picker-radio-indicator {
   width: 16px;
   height: 16px;
-  border-radius: 50%;
+  border-radius: var(--radius-xs);
   border: 1.5px solid var(--border-strong);
   display: flex;
   align-items: center;
@@ -1256,7 +1256,7 @@
 .picker-radio-dot {
   width: 8px;
   height: 8px;
-  border-radius: 50%;
+  border-radius: 2px;
   background: var(--accent);
   transform: scale(0);
   transition: transform 0.15s cubic-bezier(0.2, 0, 0, 1);

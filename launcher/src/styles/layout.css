@@ -335,9 +335,9 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   filter: brightness(0.96);
 }
 .tb-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: currentColor;
 }
 
@@ -372,7 +372,7 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   right: 5px;
   width: 6px;
   height: 6px;
-  border-radius: 2px;
+  border-radius: var(--radius-dot);
   background: var(--accent);
   display: none;
 }
@@ -419,9 +419,9 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   white-space: nowrap;
 }
 .tb-sync-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: var(--success);
   flex-shrink: 0;
 }
@@ -731,9 +731,9 @@ body:has(.news-modal-overlay) .titlebar [data-tip]:hover {
   text-overflow: ellipsis;
 }
 .tb-cap-live-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 2px;
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
   background: var(--success);
   flex-shrink: 0;
 }

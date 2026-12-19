@@ -10,7 +10,7 @@ import { checkForUpdates } from "../services/updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { IconDownload, IconSearch, IconFolderOpen, IconTrash, IconModrinth, IconCurseForge, IconChevronRight, IconGlobe, IconSettings as IconSettingsIcon, IconLayers, IconCube, IconMonitor, IconBolt, IconX, IconInfo, IconPalette, IconSliders, IconMousePointer, IconVolume2, IconCpu, IconHardDrive, IconCoffee, IconRefresh, IconPuzzle, IconMaximize2, IconKey, IconEye, IconEyeOff } from "../components/Icons";
+import { IconDownload, IconSearch, IconFolderOpen, IconTrash, IconModrinth, IconCurseForge, IconChevronRight, IconGlobe, IconMonitor, IconBolt, IconX, IconInfo, IconPalette, IconCpu, IconHardDrive, IconPuzzle, IconEye, IconEyeOff } from "../components/Icons";
 import JavaPathInput from "../components/JavaPathInput";
 import JavaChooserModal from "../modals/JavaChooserModal";
 import Dropdown from "../components/Dropdown";
@@ -22,7 +22,8 @@ import { listen } from "@tauri-apps/api/event";
 import { resolveAssetUrl } from "../lib/assets";
 import TactileSwitch from "../components/TactileSwitch";
 
-type SettingsTab = "all" | "general" | "resources" | "instances" | "keybinds" | "about";
+type SettingsTab = "launch" | "game" | "storage" | "appearance" | "behavior" | "keybinds" | "about";
+type GameSubTab = "video" | "controls" | "audio" | "instances";
 
 /// Clamp a concurrency setting to a per-field range. The download semaphore is
 /// capped at 10 because most CDNs throttle individual clients past that point;
@@ -101,7 +102,8 @@ const processJavaQueue = async () => {
 };
 
 const Settings: Component = () => {
-  const [tab, setTab] = createSignal<SettingsTab>("all");
+  const [tab, setTab] = createSignal<SettingsTab>("launch");
+  const [gameSubTab, setGameSubTab] = createSignal<GameSubTab>("video");
   const [search, setSearch] = createSignal("");
   let canvasRef: HTMLDivElement | undefined;
   const q = () => search().trim().toLowerCase();
@@ -126,79 +128,88 @@ const Settings: Component = () => {
     return words.length > 1 && words.every((w) => normCombined.includes(w));
   };
 
-  // Section-level matching: when query matches a section name or primary concept, show that whole section
-  const isGeneralSection = () => matches("general", "launcher", "core preferences", "startup");
-  const isAboutSection = () => matches("about", "version", "release", "channel", "updates", "update");
-  const isResourcesSection = () => matches("resources", "resource", "storage", "performance", "java", "memory", "cache", "concurrency", "download", "write");
-  const isInstancesSection = () => matches("instance", "instances", "global instance", "defaults", "video", "graphics", "sound", "audio", "window", "display", "ram");
-  const isKeybindsSection = () => matches("keybind", "keybinds", "keyboard", "shortcuts", "shortcut", "hotkey", "hotkeys", "bindings", "controls");
+  // Section-level matching: when query matches a category name, show that whole section
+  const isLaunchSection = () => matches("launch", "hardware", "java", "memory", "ram", "jvm", "window", "maximize", "maximized", "resolution");
+  const isGameSection = () => matches("game", "defaults", "instance", "instances", "video", "graphics", "sound", "audio", "controls", "accessibility");
+  const isStorageSection = () => matches("storage", "network", "resources", "cache", "concurrency", "download", "write", "api", "disk");
+  const isAppearanceSection = () => matches("appearance", "general", "theme", "themes", "dock", "interface", "splash", "notifications", "launcher window");
+  const isBehaviorSection = () => matches("behavior", "behaviour", "sync", "integrations", "lifecycle", "companion", "discord", "tray", "logs", "snapshots");
+  const isKeybindsSection = () => matches("keybind", "keybinds", "keyboard", "shortcuts", "shortcut", "hotkey", "hotkeys", "bindings");
+  const isAboutSection = () => matches("about", "version", "release", "channel", "updates", "update", "license", "privacy", "github", "website");
 
-  // Group-level matchers for Bento boxes
-  const matchesThemes = () => isGeneralSection() || matches(
-    "Theme", "Themes", "Color Themes", "Appearance", "Neon Aurora", "Emerald", "Inferno", "Stealth", "Deep Ocean", "Void", "palette", "aesthetic"
+  // Group-level matchers
+  const matchesWindow = () => isLaunchSection() || matches(
+    "Window", "Resolution", "Dimensions", "width", "height", "Start Maximized", "maximized", "fullscreen", "monitor"
   );
-  const matchesDock = () => isGeneralSection() || matches(
-    "dock", "autohide", "auto-hide", "floating dock", "pagination", "page dock", "pagination dock position", "notifications", "download notifications", "toast", "toasts", "splash", "boot", "startup", "boot splash"
+  const matchesMemory = () => isLaunchSection() || matches(
+    "Memory", "RAM", "Maximum RAM", "Maximum memory", "allocation", "adaptive", "heap", "mb", "gb",
+    "GC preset", "Garbage collection", "g1gc", "zgc", "shenandoah", "Managed Java runtime", "Adoptium", "Zulu", "Corretto"
   );
-  const matchesIntegrations = () => isGeneralSection() || matches(
-    "companion", "cape", "in-game cape", "vermeil companion", "companion mod", "discord", "rpc", "rich presence", "snapshots", "snapshot", "experimental", "force delete", "delete", "confirmation"
+  const matchesJava = () => isLaunchSection() || matches(
+    "Java", "jdk", "jre", "runtime", "Adoptium", "System Java", "slots", "location", "detect", "browse", "install", "8", "17", "21", "25"
   );
-  const matchesUpdater = () => isAboutSection() || matches(
-    "update", "updates", "updater", "channel", "release stream", "stable", "experimental", "beta", "check for updates", "auto-update", "auto update", "window", "window size", "window size preset", "preset", "dimensions", "resolution"
-  );
-  const matchesLifecycle = () => isGeneralSection() || matches(
-    "lifecycle", "system", "tray", "minimize", "close", "popout", "logs", "console"
-  );
-
-  const matchesGeneral = () => matchesThemes() || matchesDock() || matchesIntegrations() || matchesLifecycle();
-  const matchesAbout = () => isAboutSection() || matchesUpdater() || matches(
-    "About", "Vermeil", "Version", "Release Channel", "Update channel", "channel", "stable", "experimental",
-    "Check for updates", "Manually check for a new version", "Website", "vermeillauncher.app",
-    "Privacy", "No data is collected", "telemetry", "Disclaimer", "unofficial Minecraft launcher"
-  );
-
-  const matchesStorage = () => isResourcesSection() || matches(
-    "Storage", "App directory", "App cache", "Shared game data", "Version metadata and loader installers",
-    "folder", "path", "directory", "cache", "purge", "clear", "assets", "libraries"
-  );
-  const matchesPerformance = () => isResourcesSection() || matches(
-    "Performance", "Concurrency", "Concurrent downloads", "Concurrent writes", "Download speed limit",
-    "parallel", "threads", "downloads", "writes", "disk", "speed", "bandwidth", "limit", "throttle", "rate"
-  );
-  const matchesApis = () => isResourcesSection() || matches(
-    "Content Platform APIs", "CurseForge", "Modrinth", "API", "token", "key", "access token", "api key", "BYOK", "credential"
-  );
-  const matchesJava = () => isResourcesSection() || matches(
-    "Java", "jdk", "jre", "runtime", "Adoptium", "System Java", "GC preset", "Garbage collection",
-    "g1gc", "zgc", "shenandoah", "slots", "location", "detect", "browse", "install", "8", "17", "21", "25"
-  );
-
-  const matchesVideo = () => isInstancesSection() || matches(
+  const matchesVideo = () => isGameSection() || matches(
     "Video", "Display", "Rendering", "Max FPS", "fps", "framerate", "VSync", "vertical sync",
     "GUI Scale", "scale", "FOV", "field of view", "Brightness", "gamma"
   );
-  const matchesAccessibility = () => isInstancesSection() || matches(
+  const matchesControls = () => isGameSection() || matches(
+    "Controls", "Mouse", "Sensitivity", "mouse sensitivity", "Invert", "invert mouse", "Auto-Jump", "autojump", "jump",
     "Accessibility", "Motion", "View Bobbing", "bobbing", "FOV Effects", "effects", "Subtitles", "show subtitles"
   );
-  const matchesControls = () => isInstancesSection() || matches(
-    "Controls", "Mouse", "Sensitivity", "mouse sensitivity", "Invert", "invert mouse", "Auto-Jump", "autojump", "jump"
-  );
-  const matchesAudio = () => isInstancesSection() || matches(
+  const matchesAudio = () => isGameSection() || matches(
     "Sound", "Audio", "Volume", "Master Volume", "Music Volume", "Weather", "Hostile", "Blocks", "Players", "sound", "music", "master"
   );
-  const matchesWindow = () => isInstancesSection() || matches(
-    "Window", "Resolution", "Dimensions", "width", "height", "Start Maximized", "maximized", "fullscreen"
+  const matchesInstanceOverrides = () => isGameSection() ||
+    (instances() || []).some(i => matches(i.name, i.game_version, i.loader.type));
+
+  const matchesStorage = () => isStorageSection() || matches(
+    "Storage", "App directory", "App cache", "Shared game data", "Version metadata and loader installers",
+    "folder", "path", "directory", "cache", "purge", "clear", "assets", "libraries"
   );
-  const matchesMemory = () => isInstancesSection() || matches(
-    "Memory", "RAM", "Maximum RAM", "Maximum memory", "allocation", "adaptive", "heap", "mb", "gb"
+  const matchesPerformance = () => isStorageSection() || matches(
+    "Performance", "Concurrency", "Concurrent downloads", "Concurrent writes", "Download speed limit",
+    "parallel", "threads", "downloads", "writes", "disk", "speed", "bandwidth", "limit", "throttle", "rate"
+  );
+  const matchesApis = () => isStorageSection() || matches(
+    "Content Platform APIs", "CurseForge", "Modrinth", "API", "token", "key", "access token", "api key", "BYOK", "credential"
   );
 
-  const matchesResources = () => matchesStorage() || matchesPerformance() || matchesApis() || matchesJava();
-  const matchesInstances = () => matchesVideo() || matchesAccessibility() || matchesControls() || matchesAudio() || matchesWindow() || matchesMemory() ||
-    (instances() || []).some(i => matches(i.name, i.game_version, i.loader.type));
+  const matchesThemes = () => isAppearanceSection() || matches(
+    "Theme", "Themes", "Color Themes", "Appearance", "Neon Aurora", "Emerald", "Inferno", "Stealth", "Deep Ocean", "Void", "palette", "aesthetic"
+  );
+  const matchesInterface = () => isAppearanceSection() || matches(
+    "window size", "window size preset", "preset", "launcher window",
+    "dock", "autohide", "auto-hide", "floating dock", "pagination", "page dock", "pagination dock position",
+    "notifications", "download notifications", "toast", "toasts", "splash", "boot", "startup", "boot splash"
+  );
+  const matchesIntegrations = () => isBehaviorSection() || matches(
+    "companion", "cape", "in-game cape", "vermeil companion", "companion mod", "discord", "rpc", "rich presence"
+  );
+  const matchesLifecycle = () => isBehaviorSection() || matches(
+    "lifecycle", "system", "tray", "minimize", "close", "popout", "logs", "console",
+    "snapshots", "snapshot", "experimental", "force delete", "delete", "confirmation"
+  );
+  const matchesAbout = () => isAboutSection() || matches(
+    "About", "Vermeil", "Version", "Release Channel", "Update channel", "channel", "stable", "experimental",
+    "Check for updates", "Manually check for a new version", "auto-update", "auto update",
+    "Website", "vermeillauncher.app", "GitHub", "Privacy", "No data is collected", "telemetry", "License", "GPLv3", "Disclaimer"
+  );
+
+  const matchesLaunchTab = () => matchesWindow() || matchesMemory() || matchesJava();
+  const matchesGameTab = () => matchesVideo() || matchesControls() || matchesAudio() || matchesInstanceOverrides();
+  const matchesStorageTab = () => matchesStorage() || matchesPerformance() || matchesApis();
+  const matchesAppearanceTab = () => matchesThemes() || matchesInterface();
+  const matchesBehaviorTab = () => matchesIntegrations() || matchesLifecycle();
   const matchesKeybinds = () => isKeybindsSection() || KEYBINDS.some(a => matches(a.label, a.description, a.default));
 
-  const hasAnyMatches = () => !isSearching() || matchesGeneral() || matchesAbout() || matchesResources() || matchesInstances() || matchesKeybinds();
+  const hasAnyMatches = () => !isSearching()
+    || matchesLaunchTab()
+    || matchesGameTab()
+    || matchesStorageTab()
+    || matchesAppearanceTab()
+    || matchesBehaviorTab()
+    || matchesKeybinds()
+    || matchesAbout();
   const [settings, { refetch, mutate }] = createResource(getSettings);
   const [savedBaseline, setSavedBaseline] = createSignal<LauncherSettings | null>(null);
   const [savingChanges, setSavingChanges] = createSignal(false);
@@ -872,144 +883,418 @@ const Settings: Component = () => {
     setActiveScreen("mods");
   };
 
+  const selectTab = (next: SettingsTab) => {
+    setTab(next);
+    setSearch("");
+    canvasRef?.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   return (
     <div class="screen-enter settings-screen-container">
-      {/* Compact Top Navigation Bar (Segmented Tabs Left + Search Right) */}
-      <nav class="settings-shelf" aria-label="Settings navigation">
-        <div class="segmented settings-shelf-tabs">
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "all" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("all"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconLayers />
-            <span>All</span>
-          </button>
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "general" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("general"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconSettingsIcon />
-            <span>General</span>
-          </button>
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "resources" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("resources"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconCube />
-            <span>Resources</span>
-          </button>
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "instances" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("instances"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconMonitor />
-            <span>Instance</span>
-          </button>
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "keybinds" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("keybinds"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconBolt />
-            <span>Keybinds</span>
-          </button>
-          <button
-            type="button"
-            class={`seg-btn ${tab() === "about" && !isSearching() ? "active" : ""}`}
-            onClick={() => { setTab("about"); setSearch(""); canvasRef?.scrollTo({ top: 0, behavior: "smooth" }); }}
-          >
-            <IconInfo />
-            <span>About</span>
-          </button>
-        </div>
+      <div class="settings-rail-shell">
+        {/* ═══ LEFT OBSIDIAN RAIL ═══ */}
+        <aside class="settings-rail" aria-label="Settings navigation">
+          <div class="settings-rail-search">
+            <span class="settings-rail-search-icon">
+              <IconSearch />
+            </span>
+            <input
+              type="text"
+              class="settings-rail-search-input"
+              placeholder="Search settings..."
+              value={search()}
+              onInput={(e) => setSearch(e.currentTarget.value)}
+            />
+            <Show when={search()}>
+              <button
+                type="button"
+                class="settings-rail-search-clear tip-below tip-right"
+                onClick={() => setSearch("")}
+                data-tip="Clear search"
+                aria-label="Clear search"
+              >
+                <IconX />
+              </button>
+            </Show>
+          </div>
 
-        {/* Search input (Canonical 32px height, anchored to right) */}
-        <div class="settings-search-wrap">
-          <span class="settings-search-icon">
-            <IconSearch />
-          </span>
-          <input
-            type="text"
-            class="settings-search"
-            placeholder="Search settings..."
-            value={search()}
-            onInput={(e) => setSearch(e.currentTarget.value)}
-          />
-          <Show when={search()}>
+          <div class="settings-rail-group">
+            <div class="settings-rail-group-label">Minecraft</div>
             <button
               type="button"
-              class="settings-search-clear tip-below tip-right"
-              onClick={() => setSearch("")}
-              data-tip="Clear search"
-              aria-label="Clear search"
+              class={`settings-rail-item ${tab() === "launch" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("launch")}
             >
-              <IconX />
+              <span class="settings-rail-item-left">
+                <IconCpu />
+                <span>Launch &amp; Hardware</span>
+              </span>
+              <span class="settings-rail-meta">RAM</span>
             </button>
-          </Show>
-        </div>
-      </nav>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "game" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("game")}
+            >
+              <span class="settings-rail-item-left">
+                <IconMonitor />
+                <span>Game Defaults</span>
+              </span>
+              <span class="settings-rail-meta">17</span>
+            </button>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "storage" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("storage")}
+            >
+              <span class="settings-rail-item-left">
+                <IconHardDrive />
+                <span>Storage &amp; Network</span>
+              </span>
+            </button>
+          </div>
 
-      {/* Content area */}
-      <div ref={canvasRef} class="settings-content settings-content-canvas">
-      <Show when={settings()}>
-        {/* ═══ GENERAL ═══ */}
-        <Show when={isSearching() ? matchesGeneral() : (tab() === "all" || tab() === "general")}>
-          <div class="settings-category">
-            <div class="page-header">
-              <div class="page-title-group">
-                <div class="page-title">General</div>
-                <div class="page-subtitle">Core launcher preferences and client lifecycle options</div>
-              </div>
+          <div class="settings-rail-group">
+            <div class="settings-rail-group-label">Launcher</div>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "appearance" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("appearance")}
+            >
+              <span class="settings-rail-item-left">
+                <IconPalette />
+                <span>Appearance</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "behavior" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("behavior")}
+            >
+              <span class="settings-rail-item-left">
+                <IconPuzzle />
+                <span>Behavior &amp; Sync</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "keybinds" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("keybinds")}
+            >
+              <span class="settings-rail-item-left">
+                <IconBolt />
+                <span>Keybinds</span>
+              </span>
+              <span class="settings-rail-meta">{KEYBINDS.length}</span>
+            </button>
+          </div>
+
+          <div class="settings-rail-group">
+            <div class="settings-rail-group-label">System</div>
+            <button
+              type="button"
+              class={`settings-rail-item ${tab() === "about" && !isSearching() ? "active" : ""}`}
+              onClick={() => selectTab("about")}
+            >
+              <span class="settings-rail-item-left">
+                <IconInfo />
+                <span>About</span>
+              </span>
+              <Show when={appVersion()}>
+                <span class="settings-rail-meta">v{appVersion()}</span>
+              </Show>
+            </button>
+          </div>
+        </aside>
+
+        {/* ═══ RIGHT SCROLLING SETTINGS PANE ═══ */}
+        <div ref={canvasRef} class="settings-pane">
+          <Show when={isSearching()}>
+            <div class="settings-search-banner">
+              <span>Filtering all settings for <strong>"{search()}"</strong></span>
+              <button type="button" class="btn btn--sm" onClick={() => setSearch("")}>Clear</button>
             </div>
+          </Show>
 
-            <div class="cards-container">
-              {/* ═══ BENTO 1: TACTILE THEME PALETTE & SHELL SYNC ═══ */}
-              <Show when={!isSearching() || matchesThemes()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconPalette />
-                      <span>Tactile Theme Palette & Accent</span>
-                    </div>
-                    <span class="bento-badge bento-badge-accent">WIN32 COM SYNCED</span>
+          <Show when={settings()}>
+            {/* ═══════════════════════════════════════════════════════════════
+                1. LAUNCH & HARDWARE (Window, RAM, GC, Managed Java) — TOP PRIORITY
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesLaunchTab() : tab() === "launch"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Launch &amp; Hardware</div>
+                    <div class="settings-pane-subtitle">Window startup, memory ceiling, garbage collector, and Java runtimes</div>
                   </div>
+                </div>
+              </Show>
 
-                  <div class="card-section-body">
-                    <div class="theme-card-grid">
-                      <For each={THEMES}>
-                        {(t) => {
-                          const isActive = () => (settings()?.theme || "neon-aurora") === t.id;
+              {/* Window & Display Startup */}
+              <Show when={!isSearching() || matchesWindow()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Window &amp; Display Startup</span>
+                    <span class="settings-group-hint">Applied before the game opens</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isLaunchSection() || matches("maximized", "start maximized", "fullscreen", "monitor")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ start_maximized: !vs().start_maximized })}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Start maximized</span>
+                          <span class="setting-desc">Launch filled to monitor natively on frame 0 without fullscreen mode</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={!!vs().start_maximized}
+                            onChange={(val) => updateVideoSettings({ start_maximized: val })}
+                            aria-label="Start maximized"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isLaunchSection() || matches("resolution", "window size", "dimensions", "width", "height")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Windowed resolution</span>
+                          <span class="setting-desc">
+                            {vs().start_maximized
+                              ? "Restore size used when unmaximizing the game window"
+                              : "Initial Minecraft window dimensions on launch"}
+                          </span>
+                        </div>
+                        <div class="setting-control">
+                          <Dropdown
+                            value={vs().window_width && vs().window_height ? `${vs().window_width}x${vs().window_height}` : "1280x720"}
+                            options={[
+                              { value: "1280x720", label: "1280 × 720" },
+                              { value: "1366x768", label: "1366 × 768" },
+                              { value: "1600x900", label: "1600 × 900" },
+                              { value: "1920x1080", label: "1920 × 1080" },
+                              { value: "2560x1440", label: "2560 × 1440" },
+                              { value: "3840x2160", label: "3840 × 2160" },
+                            ]}
+                            onChange={(val) => {
+                              const [w, h] = val.split("x").map(Number);
+                              updateVideoSettings({ window_width: w, window_height: h });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              {/* Memory & JVM Engine */}
+              <Show when={!isSearching() || matchesMemory()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Memory &amp; JVM Engine</span>
+                    <Show when={systemMemoryMb()}>
+                      <span class="settings-group-hint">{formatMemoryGb(systemMemoryMb()!)} system RAM detected</span>
+                    </Show>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isLaunchSection() || matches("maximum ram", "ram", "memory", "adaptive ceiling", "heap", "mb", "gb")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Maximum RAM</span>
+                          <span class="setting-desc">Adaptive memory ceiling allocated to Minecraft</span>
+                        </div>
+                        <div class="setting-control">
+                          <Dropdown
+                            value={String(settings()!.adaptive_ram_max_mb || 0)}
+                            options={(() => {
+                              const sysMb = systemMemoryMb() || 0;
+                              const auto = adaptiveDefaultMax(sysMb);
+                              return [
+                                { value: "0", label: `Auto (${formatMemoryGb(auto)})` },
+                                { value: "2048", label: "2 GB" },
+                                { value: "3072", label: "3 GB" },
+                                { value: "4096", label: "4 GB" },
+                                { value: "6144", label: "6 GB" },
+                                { value: "8192", label: "8 GB" },
+                                { value: "10240", label: "10 GB" },
+                                { value: "12288", label: "12 GB" },
+                                { value: "14336", label: "14 GB" },
+                                { value: "16384", label: "16 GB" },
+                              ];
+                            })()}
+                            onChange={(val) => {
+                              updateSetting("adaptive_ram_max_mb", parseInt(val) || 0);
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isLaunchSection() || matches("gc preset", "garbage collection", "g1gc", "zgc", "shenandoah")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">GC preset</span>
+                          <span class="setting-desc">
+                            {settings()!.gc_preset === "zgc"
+                              ? "Generational ZGC (High-End, Java 21+)"
+                              : settings()!.gc_preset === "shenandoah"
+                              ? "Adaptive Shenandoah (Low-Latency, Java 12+)"
+                              : "Client-Tuned G1GC (Low & Mid-End, Java 8/17)"}
+                          </span>
+                        </div>
+                        <div class="setting-control">
+                          <Dropdown
+                            value={settings()!.gc_preset}
+                            options={[
+                              { value: "g1gc", label: "G1GC (Recommended)" },
+                              { value: "zgc", label: "ZGC (Generational · 21+)" },
+                              { value: "shenandoah", label: "Shenandoah (Adaptive)" },
+                            ]}
+                            onChange={(val) => updateSetting("gc_preset", val)}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isLaunchSection() || matches("managed java", "java runtime", "adoptium", "zulu", "corretto")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Managed Java runtime</span>
+                          <span class="setting-desc">
+                            {settings()!.java_runtime === "zulu"
+                              ? "Azul Zulu (Optimized OpenJDK)"
+                              : settings()!.java_runtime === "corretto"
+                              ? "Amazon Corretto (AWS Production OpenJDK)"
+                              : "Eclipse Adoptium (Temurin · Default)"}
+                          </span>
+                        </div>
+                        <div class="setting-control">
+                          <Dropdown
+                            value={settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime}
+                            options={[
+                              { value: "adoptium", label: "Adoptium (Temurin)" },
+                              { value: "zulu", label: "Azul Zulu" },
+                              { value: "corretto", label: "Amazon Corretto" },
+                            ]}
+                            onChange={(val) => updateSetting("java_runtime", val)}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              {/* Java Runtimes */}
+              <Show when={!isSearching() || matchesJava()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Java Runtimes</span>
+                    <span class="settings-group-hint">Auto-matched per Minecraft era</span>
+                  </div>
+                  <div class="settings-surface settings-surface-pad">
+                    <div class="java-slots">
+                      <For each={JAVA_SLOTS}>
+                        {(major) => {
+                          const path = () => javaPathFor(major);
+                          const installed = () => Boolean(path());
+                          const det = () => detectionFor(major);
+                          const busy = () => javaBusy()[major] ?? null;
+                          const eraLabel = () => {
+                            switch (major) {
+                              case 25: return "Minecraft 26.x+";
+                              case 21: return "Minecraft 1.20.5 – 1.21.x";
+                              case 17: return "Minecraft 1.18 – 1.20.4";
+                              case 8: return "Minecraft 1.8.9 – 1.16";
+                              default: return "";
+                            }
+                          };
                           return (
-                            <div
-                              class={`theme-card ${isActive() ? "active" : ""}`}
-                              onClick={() => {
-                                updateSetting("theme", t.id);
-                              }}
-                            >
-                              <div class="theme-card-emblem-wrap">
-                                <img
-                                  class="theme-card-emblem"
-                                  src={t.logo}
-                                  alt={t.name}
-                                  draggable={false}
-                                />
+                            <div class="java-slot">
+                              <div class="java-slot-header">
+                                <div class="java-slot-title-wrap">
+                                  <span class="java-slot-title">Java {major}</span>
+                                  <span class="java-slot-subtitle">{eraLabel()}</span>
+                                </div>
+                                <Show when={installed()} fallback={
+                                  <span class="java-status-badge java-status-badge--missing">Missing</span>
+                                }>
+                                  <span class="java-status-badge java-status-badge--ready">
+                                    {det()?.is_vermeil_managed ? "Managed" : "Ready"}
+                                  </span>
+                                </Show>
                               </div>
-                              <div class="theme-card-title">{t.name}</div>
-                              <div class="theme-card-desc">{t.tagline}</div>
-                              <div class="theme-card-swatches">
-                                <For each={t.swatches}>
-                                  {(hex) => (
-                                    <span
-                                      class="theme-swatch tip-below"
-                                      data-tip={hex}
-                                      style={{ "background-color": hex }}
-                                    />
-                                  )}
-                                </For>
+                              <JavaPathInput
+                                major={major}
+                                value={path()}
+                                placeholder={`No Java ${major} configured`}
+                                disabled={busy() !== null}
+                                onCommit={async (newPath) => {
+                                  await refetch();
+                                  if (newPath) {
+                                    try {
+                                      const install = await validateJavaPath(newPath);
+                                      setJavaDetections(prev => {
+                                        const without = prev.filter(i => i.path !== install.path);
+                                        return [...without, install];
+                                      });
+                                    } catch {
+                                      // Already toasted by JavaPathInput on the unhappy path.
+                                    }
+                                  }
+                                }}
+                              />
+                              <Show when={det() && installed()}>
+                                <div class="java-slot-meta">
+                                  {det()!.full_version} · {det()!.arch} · {det()!.source.replace("_", " ")}
+                                </div>
+                              </Show>
+                              <div class="java-slot-actions">
+                                <button
+                                  class={`btn btn--sm tip-below tip-left ${installed() ? "btn--neutral" : "btn--primary"}`}
+                                  onClick={() => runInstall(major)}
+                                  disabled={busy() !== null}
+                                  data-tip={javaActionButtonTip(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, major, det()?.is_vermeil_managed)}
+                                >
+                                  <IconDownload />
+                                  {javaActionButtonLabel(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, busy())}
+                                </button>
+                                <button
+                                  class="btn btn--sm btn--neutral"
+                                  onClick={() => runDetect(major)}
+                                  disabled={busy() !== null}
+                                >
+                                  <IconSearch />
+                                  {busy() === "detect" ? "Detecting..." : "Detect"}
+                                </button>
+                                <button
+                                  class="btn btn--sm btn--neutral"
+                                  onClick={() => runBrowse(major)}
+                                  disabled={busy() !== null}
+                                >
+                                  <IconFolderOpen />
+                                  {busy() === "browse" ? "Picking..." : "Browse"}
+                                </button>
+                                {(() => {
+                                  const d = javaDetections().find((i) => i.path === path());
+                                  const ownsCurrent = d?.is_vermeil_managed === true;
+                                  return (
+                                    <Show when={ownsCurrent}>
+                                      <button
+                                        class="btn btn--sm btn--danger tip-below tip-right"
+                                        onClick={() => runDelete(major)}
+                                        disabled={busy() !== null}
+                                        data-tip="Delete managed runtime"
+                                      >
+                                        <IconTrash />
+                                        {busy() === "delete" ? "Deleting..." : "Delete"}
+                                      </button>
+                                    </Show>
+                                  );
+                                })()}
                               </div>
                             </div>
                           );
@@ -1017,472 +1302,761 @@ const Settings: Component = () => {
                       </For>
                     </div>
                   </div>
+                </section>
+              </Show>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                2. GAME DEFAULTS (Video / Controls & Assist / Audio / Per-Instance)
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesGameTab() : tab() === "game"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Game Defaults</div>
+                    <div class="settings-pane-subtitle">Global options.txt preferences synced across instances</div>
+                  </div>
+                  <button
+                    type="button"
+                    class="btn btn--sm"
+                    onClick={() => {
+                      updateVideoSettings({
+                        max_fps: 120,
+                        vsync: true,
+                        gui_scale: 0,
+                        gamma: 1.0,
+                        fov: 0.0,
+                        view_bobbing: true,
+                        fov_effects: 1.0,
+                        show_subtitles: false,
+                        mouse_sensitivity: 0.5,
+                        invert_y_mouse: false,
+                        auto_jump: false,
+                        master_volume: 1.0,
+                        music_volume: 1.0,
+                        weather_volume: 1.0,
+                        hostile_volume: 1.0,
+                        block_volume: 1.0,
+                        player_volume: 1.0,
+                      });
+                    }}
+                  >
+                    Reset Defaults
+                  </button>
+                </div>
+
+                <div class="settings-sub-tabs" role="tablist" aria-label="Game defaults sections">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={gameSubTab() === "video"}
+                    class={`settings-sub-tab ${gameSubTab() === "video" ? "active" : ""}`}
+                    onClick={() => setGameSubTab("video")}
+                  >
+                    Video (5)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={gameSubTab() === "controls"}
+                    class={`settings-sub-tab ${gameSubTab() === "controls" ? "active" : ""}`}
+                    onClick={() => setGameSubTab("controls")}
+                  >
+                    Controls &amp; Assist (6)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={gameSubTab() === "audio"}
+                    class={`settings-sub-tab ${gameSubTab() === "audio" ? "active" : ""}`}
+                    onClick={() => setGameSubTab("audio")}
+                  >
+                    Audio Mixer (6)
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={gameSubTab() === "instances"}
+                    class={`settings-sub-tab ${gameSubTab() === "instances" ? "active" : ""}`}
+                    onClick={() => setGameSubTab("instances")}
+                  >
+                    Per-Instance ({(instances() || []).length})
+                  </button>
                 </div>
               </Show>
 
-              {/* ═══ BENTO 2: FLOATING DOCK & DISPLAY ═══ */}
-              <Show when={!isSearching() || matchesDock()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconLayers />
-                      <span>Floating Dock & Display</span>
-                    </div>
-                    <span class="bento-badge">INTERFACE</span>
+              {/* Video */}
+              <Show when={isSearching() ? matchesVideo() : gameSubTab() === "video"}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Display &amp; Rendering</span>
                   </div>
-
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
-                      <Show when={isGeneralSection() || matches("Auto-hide dock", "Hide floating dock across all screens until hovered", "dock", "autohide", "floating dock")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("auto_hide_dock", !settings()!.auto_hide_dock)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Auto-hide floating dock</span>
-                            <span class="setting-desc">Hides floating dock across all screens until hovered</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.auto_hide_dock}
-                              onChange={(val) => updateSetting("auto_hide_dock", val)}
-                              aria-label="Auto-hide floating dock"
-                            />
-                          </div>
+                  <div class="settings-surface">
+                    <Show when={isGameSection() || matches("max fps", "framerate", "fps limit")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Max FPS</span>
+                          <span class="setting-desc">{(vs().max_fps ?? 120) === 260 ? "Unlimited" : `${vs().max_fps ?? 120} FPS`}</span>
                         </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Pagination dock position", "Position and orientation of the pagination dock", "pagination", "page dock")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Pagination dock position</span>
-                            <span class="setting-desc">Position and orientation of page indicator</span>
-                          </div>
-                          <div class="setting-control">
-                            <Dropdown
-                              width="145px"
-                              value={settings()!.pagination_position || "bottom"}
-                              options={[
-                                { value: "bottom", label: "Bottom Centered" },
-                                { value: "left", label: "Left Centered" },
-                                { value: "right", label: "Right Centered" },
-                              ]}
-                              onChange={(val) => updateSetting("pagination_position", val as "bottom" | "left" | "right")}
-                            />
-                          </div>
+                        <div class="setting-control">
+                          <input
+                            type="range"
+                            min="10"
+                            max="260"
+                            step="10"
+                            value={vs().max_fps ?? 120}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${((vs().max_fps ?? 120) - 10) / 250 * 100}%`}
+                            onInput={(e) => {
+                              const val = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${(val - 10) / 250 * 100}%`);
+                              updateVideoSettings({ max_fps: val });
+                            }}
+                          />
                         </div>
-                      </Show>
+                      </div>
+                    </Show>
 
-                      <Show when={isGeneralSection() || matches("Download notifications", "Show toast notifications when downloads start and complete", "toasts", "download toast", "notifications")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("download_toasts", !settings()!.download_toasts)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Download notifications</span>
-                            <span class="setting-desc">Show toast notifications for downloads</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.download_toasts}
-                              onChange={(val) => updateSetting("download_toasts", val)}
-                              aria-label="Download notifications"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Boot splash", "Show the animated logo splash on startup", "splash", "startup", "boot")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("splash_screen", !settings()!.splash_screen)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Boot splash animation</span>
-                            <span class="setting-desc">Show animated logo splash on startup</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.splash_screen}
-                              onChange={(val) => updateSetting("splash_screen", val)}
-                              aria-label="Boot splash animation"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* ═══ BENTO 3: INTEGRATIONS & GAMEPLAY ═══ */}
-              <Show when={!isSearching() || matchesIntegrations()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconPuzzle />
-                      <span>Integrations & Gameplay</span>
-                    </div>
-                    <span class="bento-badge bento-badge-accent">EXTENSIONS</span>
-                  </div>
-
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
-                      <Show when={isGeneralSection() || matches("Vermeil companion mod", "Auto-install companion mod", "companion", "in-game cape", "companion mod")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("enable_companion_mod", !(settings()!.enable_companion_mod ?? true))}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Global companion auto-install</span>
-                            <span class="setting-desc">Installs companion mod during instance preparation</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.enable_companion_mod ?? true}
-                              onChange={(val) => updateSetting("enable_companion_mod", val)}
-                              aria-label="Global companion auto-install"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Discord Rich Presence", "Display playing status", "discord", "rpc", "rich presence")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("discord_rpc", !settings()!.discord_rpc)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Discord Rich Presence</span>
-                            <span class="setting-desc">Show game status in Discord</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.discord_rpc}
-                              onChange={(val) => updateSetting("discord_rpc", val)}
-                              aria-label="Discord Rich Presence"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Show snapshots", "Include experimental versions", "snapshots", "snapshot", "experimental")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("show_snapshots", !settings()!.show_snapshots)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Show snapshots</span>
-                            <span class="setting-desc">Include experimental Minecraft versions</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.show_snapshots}
-                              onChange={(val) => updateSetting("show_snapshots", val)}
-                              aria-label="Show snapshots"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Force delete", "Skip confirmation when deleting instances", "delete", "remove", "confirmation")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("force_delete", !settings()!.force_delete)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Force direct delete</span>
-                            <span class="setting-desc">Skip confirmation dialog on removals</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.force_delete}
-                              onChange={(val) => updateSetting("force_delete", val)}
-                              aria-label="Force direct delete"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* ═══ BENTO 4: CLIENT LIFECYCLE & PROCESS ═══ */}
-              <Show when={!isSearching() || matchesLifecycle()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconCpu />
-                      <span>Client Lifecycle & Process</span>
-                    </div>
-                    <span class="bento-badge">PROCESS</span>
-                  </div>
-
-                  <div class="card-section-body">
-                    <div class="setting-card-grid setting-card-grid--2col">
-                      <Show when={isGeneralSection() || matches("Minimize to tray on launch", "Hides launcher when game starts", "tray", "minimize", "hide", "close")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("close_on_launch", !settings()!.close_on_launch)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Minimize to tray on launch</span>
-                            <span class="setting-desc">Hides launcher when game starts</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.close_on_launch}
-                              onChange={(val) => updateSetting("close_on_launch", val)}
-                              aria-label="Minimize to tray on launch"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      <Show when={isGeneralSection() || matches("Pop out logs on launch", "Opens the game log in a separate window", "logs", "popout", "console")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateSetting("popout_logs", !settings()!.popout_logs)}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Pop out logs on launch</span>
-                            <span class="setting-desc">Opens the game log in a separate window</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={settings()!.popout_logs}
-                              onChange={(val) => updateSetting("popout_logs", val)}
-                              aria-label="Pop out logs on launch"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-            </div>
-          </div>
-        </Show>
-
-        {/* ═══ RESOURCES ═══ */}
-        <Show when={isSearching() ? matchesResources() : (tab() === "all" || tab() === "resources")}>
-          <div class="settings-category">
-            <div class="page-header">
-              <div class="page-title-group">
-                <div class="page-title">Resources</div>
-                <div class="page-subtitle">Storage paths, download concurrency, and Java environment</div>
-              </div>
-            </div>
-
-            <div class="cards-container">
-              <Show when={!isSearching() || matchesStorage()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconHardDrive />
-                      <span>Storage Management</span>
-                    </div>
-                    <span class="bento-badge">LOCAL DISK</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
+                    <Show when={isGameSection() || matches("vsync", "vertical sync", "sync frame rate")}>
                       <div
-                        class="setting-row"
-                        style="cursor:pointer"
-                        onClick={() => openAppDirectory()}
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ vsync: !(vs().vsync ?? true) })}
                       >
                         <div class="setting-info">
-                          <span class="setting-name">App directory</span>
-                          <span class="setting-desc settings-val--mono">{appDirectory() ?? "…"}</span>
+                          <span class="setting-name">VSync</span>
+                          <span class="setting-desc">Sync frame rate with monitor refresh</span>
                         </div>
                         <div class="setting-control">
-                          <button
-                            class="btn btn--sm"
-                            onClick={(e) => { e.stopPropagation(); openAppDirectory(); }}
-                          >
-                            <IconFolderOpen /> Open
-                          </button>
+                          <TactileSwitch
+                            checked={vs().vsync ?? true}
+                            onChange={(val) => updateVideoSettings({ vsync: val })}
+                            aria-label="VSync"
+                          />
                         </div>
                       </div>
+                    </Show>
 
-                      <div class="setting-row">
+                    <Show when={isGameSection() || matches("gui scale", "ui scale", "interface scale")}>
+                      <div class="settings-list-row">
                         <div class="setting-info">
-                          <span class="setting-name">App cache</span>
-                          <span class="setting-desc">{formatCacheSize()} MB cached metadata and installers</span>
+                          <span class="setting-name">GUI Scale</span>
+                          <span class="setting-desc">In-game user interface scale</span>
                         </div>
                         <div class="setting-control">
-                          <button class="btn btn--sm" onClick={handlePurgeCache} disabled={purging()}>
-                            {purging() ? "Purging..." : "Purge cache"}
-                          </button>
+                          <Dropdown
+                            value={String(vs().gui_scale ?? 0)}
+                            options={[
+                              { value: "0", label: "Auto" },
+                              { value: "1", label: "Small" },
+                              { value: "2", label: "Normal" },
+                              { value: "3", label: "Large" },
+                              { value: "4", label: "Huge" },
+                            ]}
+                            onChange={(val) => updateVideoSettings({ gui_scale: parseInt(val) })}
+                          />
                         </div>
                       </div>
+                    </Show>
 
-                      <div class="setting-row">
+                    <Show when={isGameSection() || matches("brightness", "gamma", "light")}>
+                      <div class="settings-list-row">
                         <div class="setting-info">
-                          <span class="setting-name">Shared game data</span>
-                          <span class="setting-desc">{formatSharedDataSize()} shared Minecraft assets</span>
+                          <span class="setting-name">Brightness</span>
+                          <span class="setting-desc">{Math.round((vs().gamma ?? 1) * 100) === 0 ? "Moody (0%)" : Math.round((vs().gamma ?? 1) * 100) === 100 ? "Bright (100%)" : `${Math.round((vs().gamma ?? 1) * 100)}%`}</span>
                         </div>
                         <div class="setting-control">
-                          <button
-                            class="btn btn--sm"
-                            onClick={handlePurgeSharedData}
-                            disabled={purgingShared() || sharedDataSize() === 0}
-                          >
-                            {purgingShared() ? "Cleaning..." : "Clean data"}
-                          </button>
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={vs().gamma === null ? 100 : Math.round(vs().gamma! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().gamma === null ? 100 : Math.round(vs().gamma! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ gamma: pct / 100 });
+                            }}
+                          />
                         </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("fov", "field of view")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">FOV</span>
+                          <span class="setting-desc">{`${Math.round(40 * (vs().fov ?? 0) + 70)}°`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range"
+                            min="30"
+                            max="110"
+                            step="1"
+                            value={vs().fov === null ? 70 : Math.round(40 * vs().fov! + 70)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${((vs().fov === null ? 70 : Math.round(40 * vs().fov! + 70)) - 30) / 80 * 100}%`}
+                            onInput={(e) => {
+                              const degrees = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${(degrees - 30) / 80 * 100}%`);
+                              updateVideoSettings({ fov: (degrees - 70) / 40 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              {/* Controls & Accessibility */}
+              <Show when={isSearching() ? matchesControls() : gameSubTab() === "controls"}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Controls &amp; Mouse</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isGameSection() || matches("mouse sensitivity", "sensitivity", "aim", "mouse")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Mouse Sensitivity</span>
+                          <span class="setting-desc">{Math.round((vs().mouse_sensitivity ?? 0.5) * 200) === 200 ? "Hyperspeed" : `${Math.round((vs().mouse_sensitivity ?? 0.5) * 200)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range"
+                            min="0"
+                            max="200"
+                            step="5"
+                            value={vs().mouse_sensitivity === null ? 100 : Math.round(vs().mouse_sensitivity! * 200)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().mouse_sensitivity === null ? 100 : Math.round(vs().mouse_sensitivity! * 200)) / 2}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct / 2}%`);
+                              updateVideoSettings({ mouse_sensitivity: pct / 200 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("invert mouse", "invert y", "axis")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ invert_y_mouse: !(vs().invert_y_mouse ?? false) })}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Invert Mouse</span>
+                          <span class="setting-desc">Invert vertical looking axis</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={vs().invert_y_mouse ?? false}
+                            onChange={(val) => updateVideoSettings({ invert_y_mouse: val })}
+                            aria-label="Invert Mouse"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("auto-jump", "autojump", "jump")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ auto_jump: !(vs().auto_jump ?? false) })}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Auto-Jump</span>
+                          <span class="setting-desc">Automatically jump up step blocks</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={vs().auto_jump ?? false}
+                            onChange={(val) => updateVideoSettings({ auto_jump: val })}
+                            aria-label="Auto-Jump"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Accessibility &amp; Motion</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isGameSection() || matches("view bobbing", "camera motion", "walking", "bobbing")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ view_bobbing: !(vs().view_bobbing ?? true) })}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">View Bobbing</span>
+                          <span class="setting-desc">Camera motion while walking</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={vs().view_bobbing ?? true}
+                            onChange={(val) => updateVideoSettings({ view_bobbing: val })}
+                            aria-label="View Bobbing"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("fov effects", "distortion", "effects", "zoom")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">FOV Effects</span>
+                          <span class="setting-desc">{`${Math.round((vs().fov_effects ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range"
+                            min="0"
+                            max="100"
+                            step="1"
+                            value={vs().fov_effects === null ? 100 : Math.round(vs().fov_effects! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().fov_effects === null ? 100 : Math.round(vs().fov_effects! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ fov_effects: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("subtitles", "show subtitles", "captions")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateVideoSettings({ show_subtitles: !(vs().show_subtitles ?? false) })}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Show Subtitles</span>
+                          <span class="setting-desc">Directional sound captions on screen</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={vs().show_subtitles ?? false}
+                            onChange={(val) => updateVideoSettings({ show_subtitles: val })}
+                            aria-label="Show Subtitles"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              {/* Audio Mixer */}
+              <Show when={isSearching() ? matchesAudio() : gameSubTab() === "audio"}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Sound Levels</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isGameSection() || matches("master volume", "master", "sound")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Master Volume</span>
+                          <span class="setting-desc">{`${Math.round((vs().master_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().master_volume === null ? 100 : Math.round(vs().master_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().master_volume === null ? 100 : Math.round(vs().master_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ master_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("music volume", "music", "soundtrack")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Music Volume</span>
+                          <span class="setting-desc">{`${Math.round((vs().music_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().music_volume === null ? 100 : Math.round(vs().music_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().music_volume === null ? 100 : Math.round(vs().music_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ music_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("weather volume", "weather", "rain", "thunder")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Weather</span>
+                          <span class="setting-desc">{`${Math.round((vs().weather_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().weather_volume === null ? 100 : Math.round(vs().weather_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().weather_volume === null ? 100 : Math.round(vs().weather_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ weather_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("hostile volume", "hostile", "monsters", "mobs")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Hostile Creatures</span>
+                          <span class="setting-desc">{`${Math.round((vs().hostile_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().hostile_volume === null ? 100 : Math.round(vs().hostile_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().hostile_volume === null ? 100 : Math.round(vs().hostile_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ hostile_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("block volume", "blocks", "placing", "breaking")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Blocks</span>
+                          <span class="setting-desc">{`${Math.round((vs().block_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().block_volume === null ? 100 : Math.round(vs().block_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().block_volume === null ? 100 : Math.round(vs().block_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ block_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isGameSection() || matches("player volume", "players", "footsteps")}>
+                      <div class="settings-list-row">
+                        <div class="setting-info">
+                          <span class="setting-name">Players</span>
+                          <span class="setting-desc">{`${Math.round((vs().player_volume ?? 1) * 100)}%`}</span>
+                        </div>
+                        <div class="setting-control">
+                          <input
+                            type="range" min="0" max="100" step="1"
+                            value={vs().player_volume === null ? 100 : Math.round(vs().player_volume! * 100)}
+                            class="slider vs-slider"
+                            style={`--slider-pct:${(vs().player_volume === null ? 100 : Math.round(vs().player_volume! * 100))}%`}
+                            onInput={(e) => {
+                              const pct = parseInt(e.currentTarget.value);
+                              e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
+                              updateVideoSettings({ player_volume: pct / 100 });
+                            }}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              {/* Per-Instance Overrides */}
+              <Show when={isSearching() ? matchesInstanceOverrides() : gameSubTab() === "instances"}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Configure Individual Instances</span>
+                    <span class="settings-group-hint">Jump to per-instance Java, RAM, or mod overrides</span>
+                  </div>
+                  <div class="settings-surface settings-surface-pad">
+                    <div class="card-grid">
+                      <For each={instances() || []}>
+                        {(inst) => {
+                          const iconUrl = resolveAssetUrl(inst.icon);
+                          const colorClass = (() => {
+                            switch (inst.loader.type) {
+                              case "fabric": return "fabric";
+                              case "quilt": return "quilt";
+                              case "neoforge": return "blue";
+                              case "forge": return "orange";
+                              default: return "green";
+                            }
+                          })();
+                          return (
+                            <Show when={!isSearching() || isGameSection() || matches(inst.name, inst.game_version, inst.loader.type)}>
+                              <div class="card card--inst" style="cursor:pointer" onClick={() => openInstanceOptions(inst.id)}>
+                                <div class={`inst-card-thumb inst-card-icon ${colorClass}`}>
+                                  <Show when={iconUrl} fallback={
+                                    <span class="inst-card-thumb-letter">{inst.name.trim().charAt(0).toUpperCase() || "?"}</span>
+                                  }>
+                                    <img
+                                      src={iconUrl!}
+                                      alt=""
+                                      draggable={false}
+                                      onError={(e) => { e.currentTarget.style.display = "none"; }}
+                                    />
+                                  </Show>
+                                </div>
+                                <div class="inst-card-body">
+                                  <div class="inst-card-title">{inst.name}</div>
+                                  <div class="inst-card-sub">
+                                    {inst.game_version} · {inst.mod_count} {inst.mod_count === 1 ? "mod" : "mods"} · {inst.window.width}x{inst.window.height}
+                                  </div>
+                                  <div class="inst-card-badges">
+                                    <div class="inst-card-badges-track">
+                                      <span class={`badge badge--loader ${loaderBadgeClass(inst.loader.type)}`}>{loaderLabel(inst.loader.type)}</span>
+                                      <Show when={(inst.source_platforms || []).length > 0}>
+                                        <Show
+                                          when={inst.source_platforms[0] === "curseforge"}
+                                          fallback={
+                                            <span class="badge badge--source badge--modrinth tip-below" data-tip="Modrinth"><IconModrinth /></span>
+                                          }
+                                        >
+                                          <span class="badge badge--source badge--curseforge tip-below" data-tip="CurseForge"><IconCurseForge /></span>
+                                        </Show>
+                                      </Show>
+                                      <Show when={inst.ingame_cape_supported}>
+                                        <span class="badge badge--companion tip-below" data-tip="Companion mod">
+                                          <img src="/logo.png" alt="Vermeil" draggable={false} />
+                                        </span>
+                                      </Show>
+                                    </div>
+                                  </div>
+                                </div>
+                                <div class="inst-card-arrow">
+                                  <IconChevronRight />
+                                </div>
+                              </div>
+                            </Show>
+                          );
+                        }}
+                      </For>
+                    </div>
+                  </div>
+                </section>
+              </Show>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                3. STORAGE & NETWORK (Disk Paths, Concurrency, Platform APIs)
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesStorageTab() : tab() === "storage"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Storage &amp; Network</div>
+                    <div class="settings-pane-subtitle">Local directories, cache cleanup, download concurrency, and API keys</div>
+                  </div>
+                </div>
+              </Show>
+
+              <Show when={!isSearching() || matchesStorage()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Local Storage</span>
+                  </div>
+                  <div class="settings-surface">
+                    <div class="settings-list-row clickable" onClick={() => openAppDirectory()}>
+                      <div class="setting-info">
+                        <span class="setting-name">App directory</span>
+                        <span class="setting-desc settings-val--mono">{appDirectory() ?? "…"}</span>
+                      </div>
+                      <div class="setting-control">
+                        <button
+                          class="btn btn--sm"
+                          onClick={(e) => { e.stopPropagation(); openAppDirectory(); }}
+                        >
+                          <IconFolderOpen /> Open
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">App cache</span>
+                        <span class="setting-desc">{formatCacheSize()} MB cached metadata and installers</span>
+                      </div>
+                      <div class="setting-control">
+                        <button class="btn btn--sm" onClick={handlePurgeCache} disabled={purging()}>
+                          {purging() ? "Purging..." : "Purge cache"}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Shared game data</span>
+                        <span class="setting-desc">{formatSharedDataSize()} shared Minecraft assets and libraries</span>
+                      </div>
+                      <div class="setting-control">
+                        <button
+                          class="btn btn--sm"
+                          onClick={handlePurgeSharedData}
+                          disabled={purgingShared() || sharedDataSize() === 0}
+                        >
+                          {purgingShared() ? "Cleaning..." : "Clean data"}
+                        </button>
                       </div>
                     </div>
                   </div>
-                </div>
+                </section>
               </Show>
 
               <Show when={!isSearching() || matchesPerformance()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconBolt />
-                      <span>Concurrency & Bandwidth</span>
-                    </div>
-                    <span class="bento-badge bento-badge-accent">MULTI-THREADED</span>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Concurrency &amp; Bandwidth</span>
                   </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Concurrent downloads</span>
-                          <span class="setting-desc">Max files downloading simultaneously (1–20)</span>
-                        </div>
-                        <div class="setting-control">
-                          <div class="concurrency-control">
-                            <input
-                              class="concurrency-slider"
-                              type="range"
-                              min="1"
-                              max="20"
-                              step="1"
-                              value={dlValue()}
-                              style={`--slider-pct: ${((dlValue() - 1) / 19) * 100}%`}
-                              onInput={(e) => {
-                                const safe = clampConcurrency(parseInt(e.currentTarget.value), 20);
-                                e.currentTarget.style.setProperty('--slider-pct', `${((safe - 1) / 19) * 100}%`);
-                                setDlDraft(safe);
-                                updateSetting("concurrent_downloads", safe);
-                              }}
-                            />
-                            <input
-                              class="concurrency-number"
-                              type="number"
-                              min="1"
-                              max="20"
-                              value={dlValue()}
-                              onChange={(e) => {
-                                const safe = clampConcurrency(parseInt(e.currentTarget.value), 20);
-                                e.currentTarget.value = String(safe);
-                                setDlDraft(safe);
-                                updateSetting("concurrent_downloads", safe);
-                              }}
-                            />
-                          </div>
+                  <div class="settings-surface">
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Concurrent downloads</span>
+                        <span class="setting-desc">Max files downloading simultaneously (1–20)</span>
+                      </div>
+                      <div class="setting-control">
+                        <div class="concurrency-control">
+                          <input
+                            class="concurrency-slider"
+                            type="range" min="1" max="20" step="1"
+                            value={dlValue()}
+                            style={`--slider-pct: ${((dlValue() - 1) / 19) * 100}%`}
+                            onInput={(e) => {
+                              const safe = clampConcurrency(parseInt(e.currentTarget.value), 20);
+                              e.currentTarget.style.setProperty('--slider-pct', `${((safe - 1) / 19) * 100}%`);
+                              setDlDraft(safe);
+                              updateSetting("concurrent_downloads", safe);
+                            }}
+                          />
+                          <input
+                            class="concurrency-number"
+                            type="number" min="1" max="20"
+                            value={dlValue()}
+                            onChange={(e) => {
+                              const safe = clampConcurrency(parseInt(e.currentTarget.value), 20);
+                              e.currentTarget.value = String(safe);
+                              setDlDraft(safe);
+                              updateSetting("concurrent_downloads", safe);
+                            }}
+                          />
                         </div>
                       </div>
+                    </div>
 
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Concurrent writes</span>
-                          <span class="setting-desc">Max files being written to disk simultaneously (1–50)</span>
-                        </div>
-                        <div class="setting-control">
-                          <div class="concurrency-control">
-                            <input
-                              class="concurrency-slider"
-                              type="range"
-                              min="1"
-                              max="50"
-                              step="1"
-                              value={wrValue()}
-                              style={`--slider-pct: ${((wrValue() - 1) / 49) * 100}%`}
-                              onInput={(e) => {
-                                const safe = clampConcurrency(parseInt(e.currentTarget.value), 50);
-                                e.currentTarget.style.setProperty('--slider-pct', `${((safe - 1) / 49) * 100}%`);
-                                setWrDraft(safe);
-                                updateSetting("concurrent_writes", safe);
-                              }}
-                            />
-                            <input
-                              class="concurrency-number"
-                              type="number"
-                              min="1"
-                              max="50"
-                              value={wrValue()}
-                              onChange={(e) => {
-                                const safe = clampConcurrency(parseInt(e.currentTarget.value), 50);
-                                e.currentTarget.value = String(safe);
-                                setWrDraft(safe);
-                                updateSetting("concurrent_writes", safe);
-                              }}
-                            />
-                          </div>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Concurrent writes</span>
+                        <span class="setting-desc">Max files written to disk simultaneously (1–50)</span>
+                      </div>
+                      <div class="setting-control">
+                        <div class="concurrency-control">
+                          <input
+                            class="concurrency-slider"
+                            type="range" min="1" max="50" step="1"
+                            value={wrValue()}
+                            style={`--slider-pct: ${((wrValue() - 1) / 49) * 100}%`}
+                            onInput={(e) => {
+                              const safe = clampConcurrency(parseInt(e.currentTarget.value), 50);
+                              e.currentTarget.style.setProperty('--slider-pct', `${((safe - 1) / 49) * 100}%`);
+                              setWrDraft(safe);
+                              updateSetting("concurrent_writes", safe);
+                            }}
+                          />
+                          <input
+                            class="concurrency-number"
+                            type="number" min="1" max="50"
+                            value={wrValue()}
+                            onChange={(e) => {
+                              const safe = clampConcurrency(parseInt(e.currentTarget.value), 50);
+                              e.currentTarget.value = String(safe);
+                              setWrDraft(safe);
+                              updateSetting("concurrent_writes", safe);
+                            }}
+                          />
                         </div>
                       </div>
+                    </div>
 
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Download speed limit</span>
-                          <span class="setting-desc">
-                            {speedValue() === 0 ? "Unlimited bandwidth (0 = uncapped)" : `Capped at ${speedValue()} MB/s across all transfers`}
-                          </span>
-                        </div>
-                        <div class="setting-control">
-                          <div class="concurrency-control">
-                            <input
-                              class="concurrency-slider"
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={Math.min(speedValue(), 100)}
-                              style={`--slider-pct: ${(Math.min(speedValue(), 100) / 100) * 100}%`}
-                              onInput={(e) => {
-                                const safe = clampSpeedLimit(parseInt(e.currentTarget.value));
-                                e.currentTarget.style.setProperty('--slider-pct', `${(Math.min(safe, 100) / 100) * 100}%`);
-                                setSpeedDraft(safe);
-                                updateSetting("download_speed_limit_mb", safe);
-                              }}
-                            />
-                            <input
-                              class="concurrency-number"
-                              type="number"
-                              min="0"
-                              max="500"
-                              value={speedValue()}
-                              onChange={(e) => {
-                                const safe = clampSpeedLimit(parseInt(e.currentTarget.value));
-                                e.currentTarget.value = String(safe);
-                                setSpeedDraft(safe);
-                                updateSetting("download_speed_limit_mb", safe);
-                              }}
-                            />
-                          </div>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Download speed limit</span>
+                        <span class="setting-desc">
+                          {speedValue() === 0 ? "Unlimited bandwidth (0 = uncapped)" : `Capped at ${speedValue()} MB/s across all transfers`}
+                        </span>
+                      </div>
+                      <div class="setting-control">
+                        <div class="concurrency-control">
+                          <input
+                            class="concurrency-slider"
+                            type="range" min="0" max="100" step="1"
+                            value={Math.min(speedValue(), 100)}
+                            style={`--slider-pct: ${(Math.min(speedValue(), 100) / 100) * 100}%`}
+                            onInput={(e) => {
+                              const safe = clampSpeedLimit(parseInt(e.currentTarget.value));
+                              e.currentTarget.style.setProperty('--slider-pct', `${(Math.min(safe, 100) / 100) * 100}%`);
+                              setSpeedDraft(safe);
+                              updateSetting("download_speed_limit_mb", safe);
+                            }}
+                          />
+                          <input
+                            class="concurrency-number"
+                            type="number" min="0" max="500"
+                            value={speedValue()}
+                            onChange={(e) => {
+                              const safe = clampSpeedLimit(parseInt(e.currentTarget.value));
+                              e.currentTarget.value = String(safe);
+                              setSpeedDraft(safe);
+                              updateSetting("download_speed_limit_mb", safe);
+                            }}
+                          />
                         </div>
                       </div>
                     </div>
                   </div>
-                </div>
+                </section>
               </Show>
 
               <Show when={!isSearching() || matchesApis()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconKey />
-                      <span>Content Platform APIs</span>
-                    </div>
-                    <span class="bento-badge">INTEGRATIONS</span>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Content Platform APIs</span>
+                    <span class="settings-group-hint">Optional BYOK credentials</span>
                   </div>
-                  <div class="card-section-body">
+                  <div class="settings-surface settings-surface-pad">
                     <div class="api-credential-grid">
                       {/* CurseForge API Key Card */}
                       <div class="api-credential-card api-credential-card--curseforge">
@@ -1633,1019 +2207,71 @@ const Settings: Component = () => {
                       </div>
                     </div>
                   </div>
+                </section>
+              </Show>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                4. APPEARANCE (Themes, Launcher Window Size, Dock, Notifications)
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesAppearanceTab() : tab() === "appearance"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Appearance</div>
+                    <div class="settings-pane-subtitle">Color themes, launcher window dimensions, floating dock, and startup polish</div>
+                  </div>
                 </div>
               </Show>
 
-              <Show when={!isSearching() || matchesJava()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconCoffee />
-                      <span>Java Environment</span>
-                    </div>
-                    <span class="bento-badge">JVM RUNTIME</span>
+              <Show when={!isSearching() || matchesThemes()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Theme Palette</span>
+                    <span class="settings-group-hint">Synced with desktop shortcuts &amp; Companion</span>
                   </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-grid setting-card-grid--2col" style="margin-bottom:14px">
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Managed Java runtime</span>
-                          <span class="setting-desc">
-                            {settings()!.java_runtime === "zulu"
-                              ? "Azul Zulu (Optimized OpenJDK)"
-                              : settings()!.java_runtime === "corretto"
-                              ? "Amazon Corretto (AWS Production OpenJDK)"
-                              : "Eclipse Adoptium (Temurin · Default)"}
-                          </span>
-                        </div>
-                        <div class="setting-control">
-                          <Dropdown
-                            value={settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime}
-                            options={[
-                              { value: "adoptium", label: "Adoptium (Temurin)" },
-                              { value: "zulu", label: "Azul Zulu" },
-                              { value: "corretto", label: "Amazon Corretto" },
-                            ]}
-                            onChange={(val) => updateSetting("java_runtime", val)}
-                          />
-                        </div>
-                      </div>
-
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">GC preset</span>
-                          <span class="setting-desc">
-                            {settings()!.gc_preset === "zgc"
-                              ? "Generational ZGC (High-End, Java 21+)"
-                              : settings()!.gc_preset === "shenandoah"
-                              ? "Adaptive Shenandoah (Low-Latency, Java 12+)"
-                              : "Client-Tuned G1GC (Low & Mid-End, Java 8/17)"}
-                          </span>
-                        </div>
-                        <div class="setting-control">
-                          <Dropdown
-                            value={settings()!.gc_preset}
-                            options={[
-                              { value: "g1gc", label: "G1GC (Client-Tuned · Recommended)" },
-                              { value: "zgc", label: "ZGC (Generational · Java 21+)" },
-                              { value: "shenandoah", label: "Shenandoah (Adaptive · Java 12+)" },
-                            ]}
-                            onChange={(val) => updateSetting("gc_preset", val)}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                    <div class="java-slots">
-                      <For each={JAVA_SLOTS}>
-                        {(major) => {
-                          const path = () => javaPathFor(major);
-                          const installed = () => Boolean(path());
-                          const det = () => detectionFor(major);
-                          const busy = () => javaBusy()[major] ?? null;
-                          const eraLabel = () => {
-                            switch (major) {
-                              case 25: return "Minecraft 26.x+";
-                              case 21: return "Minecraft 1.20.5 – 1.21.x";
-                              case 17: return "Minecraft 1.18 – 1.20.4";
-                              case 8: return "Minecraft 1.8.9 – 1.16";
-                              default: return "";
-                            }
-                          };
-                          return (
-                            <div class="java-slot">
-                              <div class="java-slot-header">
-                                <div class="java-slot-title-wrap">
-                                  <span class="java-slot-title">Java {major}</span>
-                                  <span class="java-slot-subtitle">{eraLabel()}</span>
-                                </div>
-                                <Show when={installed()} fallback={
-                                  <span class="java-status-badge java-status-badge--missing">Missing</span>
-                                }>
-                                  <span class="java-status-badge java-status-badge--ready">
-                                    {det()?.is_vermeil_managed ? "Managed" : "Ready"}
-                                  </span>
-                                </Show>
-                              </div>
-                              <JavaPathInput
-                                major={major}
-                                value={path()}
-                                placeholder={`No Java ${major} configured`}
-                                disabled={busy() !== null}
-                                onCommit={async (newPath) => {
-                                  // Refresh the settings resource so other UI sees the
-                                  // change, and refresh detections so the meta line
-                                  // under the input picks up the new install.
-                                  await refetch();
-                                  if (newPath) {
-                                    try {
-                                      const install = await validateJavaPath(newPath);
-                                      setJavaDetections(prev => {
-                                        const without = prev.filter(i => i.path !== install.path);
-                                        return [...without, install];
-                                      });
-                                    } catch {
-                                      // Already toasted by JavaPathInput on the unhappy path.
-                                    }
-                                  }
-                                }}
-                              />
-                              <Show when={det() && installed()}>
-                                <div class="java-slot-meta">
-                                  {det()!.full_version} · {det()!.arch} · {det()!.source.replace("_", " ")}
-                                </div>
-                              </Show>
-                              <div class="java-slot-actions">
-                                <button
-                                  class={`btn btn--sm tip-below tip-left ${installed() ? "btn--neutral" : "btn--primary"}`}
-                                  onClick={() => runInstall(major)}
-                                  disabled={busy() !== null}
-                                  data-tip={javaActionButtonTip(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, major, det()?.is_vermeil_managed)}
-                                >
-                                  <IconDownload />
-                                  {javaActionButtonLabel(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, busy())}
-                                </button>
-                                <button
-                                  class="btn btn--sm btn--neutral"
-                                  onClick={() => runDetect(major)}
-                                  disabled={busy() !== null}
-                                >
-                                  <IconSearch />
-                                  {busy() === "detect" ? "Detecting..." : "Detect"}
-                                </button>
-                                <button
-                                  class="btn btn--sm btn--neutral"
-                                  onClick={() => runBrowse(major)}
-                                  disabled={busy() !== null}
-                                >
-                                  <IconFolderOpen />
-                                  {busy() === "browse" ? "Picking..." : "Browse"}
-                                </button>
-                                {(() => {
-                                  const det = javaDetections().find((i) => i.path === path());
-                                  const ownsCurrent = det?.is_vermeil_managed === true;
-                                  return (
-                                    <Show when={ownsCurrent}>
-                                        <button
-                                          class="btn btn--sm btn--danger tip-below tip-right"
-                                          onClick={() => runDelete(major)}
-                                          disabled={busy() !== null}
-                                          data-tip="Delete managed runtime"
-                                        >
-                                        <IconTrash />
-                                        {busy() === "delete" ? "Deleting..." : "Delete"}
-                                      </button>
-                                    </Show>
-                                  );
-                                })()}
-                              </div>
+                  <div class="settings-theme-strip">
+                    <For each={THEMES}>
+                      {(t) => {
+                        const isActive = () => (settings()?.theme || "neon-aurora") === t.id;
+                        return (
+                          <div
+                            class={`settings-theme-tile ${isActive() ? "active" : ""}`}
+                            onClick={() => updateSetting("theme", t.id)}
+                          >
+                            <div class="settings-theme-tile-emblem">
+                              <img src={t.logo} alt={t.name} draggable={false} />
                             </div>
-                          );
-                        }}
-                      </For>
-                    </div>{/* .java-slots */}
-                  </div>{/* .card-section-body */}
-                </div>{/* .card-gamemode-section */}
-              </Show>
-            </div>{/* .cards-container */}
-          </div>{/* .settings-category */}
-        </Show>
-
-        {/* ═══ INSTANCE OPTIONS ═══ */}
-        <Show when={isSearching() ? matchesInstances() : (tab() === "all" || tab() === "instances")}>
-          <div class="settings-category">
-            <div class="page-header">
-              <div class="page-title-group">
-                <div class="page-title">Global Instance Defaults</div>
-                <div class="page-subtitle">Default video, audio, window, and memory configurations applied to all instances</div>
-              </div>
-              <button class="btn btn--sm" onClick={() => {
-                updateVideoSettings({
-                  max_fps: 120,
-                  vsync: true,
-                  gui_scale: 0,
-                  gamma: 1.0,
-                  fov: 0.0,
-                  view_bobbing: true,
-                  fov_effects: 1.0,
-                  show_subtitles: false,
-                  mouse_sensitivity: 0.5,
-                  invert_y_mouse: false,
-                  auto_jump: false,
-                  master_volume: 1.0,
-                  music_volume: 1.0,
-                  weather_volume: 1.0,
-                  hostile_volume: 1.0,
-                  block_volume: 1.0,
-                  player_volume: 1.0,
-                  window_width: null,
-                  window_height: null,
-                  start_maximized: null,
-                });
-              }}>Reset All</button>
-            </div>
-
-            <div class="cards-container">
-              {/* Video Panel */}
-              <Show when={!isSearching() || matchesVideo()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconMonitor />
-                      <span>Display & Rendering</span>
-                    </div>
-                    <span class="bento-badge">RENDER ENGINE</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-grid setting-card-grid--2col">
-                      {/* Max Framerate — slider */}
-                      <Show when={isInstancesSection() || matches("max fps", "framerate", "fps limit")}>
-                        <div class="setting-row setting-row--span-2">
-                          <div class="setting-info">
-                            <span class="setting-name">Max FPS</span>
-                            <span class="setting-desc">{(vs().max_fps ?? 120) === 260 ? "Unlimited" : `${vs().max_fps ?? 120} FPS`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="10"
-                              max="260"
-                              step="10"
-                              value={vs().max_fps ?? 120}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${((vs().max_fps ?? 120) - 10) / 250 * 100}%`}
-                              onInput={(e) => {
-                                const val = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${(val - 10) / 250 * 100}%`);
-                                updateVideoSettings({ max_fps: val });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* VSync */}
-                      <Show when={isInstancesSection() || matches("vsync", "vertical sync", "sync frame rate")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ vsync: !(vs().vsync ?? true) })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">VSync</span>
-                            <span class="setting-desc">Sync frame rate with monitor</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={vs().vsync ?? true}
-                              onChange={(val) => updateVideoSettings({ vsync: val })}
-                              aria-label="VSync"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* GUI Scale */}
-                      <Show when={isInstancesSection() || matches("gui scale", "ui scale", "interface scale")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">GUI Scale</span>
-                            <span class="setting-desc">User interface scale</span>
-                          </div>
-                          <div class="setting-control">
-                            <Dropdown
-                              value={String(vs().gui_scale ?? 0)}
-                              options={[
-                                { value: "0", label: "Auto" },
-                                { value: "1", label: "Small" },
-                                { value: "2", label: "Normal" },
-                                { value: "3", label: "Large" },
-                                { value: "4", label: "Huge" },
-                              ]}
-                              onChange={(val) => {
-                                updateVideoSettings({ gui_scale: parseInt(val) });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Brightness */}
-                      <Show when={isInstancesSection() || matches("brightness", "gamma", "light")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Brightness</span>
-                            <span class="setting-desc">{Math.round((vs().gamma ?? 1) * 100) === 0 ? "Moody (0%)" : Math.round((vs().gamma ?? 1) * 100) === 100 ? "Bright (100%)" : `${Math.round((vs().gamma ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().gamma === null ? 100 : Math.round(vs().gamma! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().gamma === null ? 100 : Math.round(vs().gamma! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ gamma: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* FOV */}
-                      <Show when={isInstancesSection() || matches("fov", "field of view")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">FOV</span>
-                            <span class="setting-desc">{`${Math.round(40 * (vs().fov ?? 0) + 70)}°`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="30"
-                              max="110"
-                              step="1"
-                              value={vs().fov === null ? 70 : Math.round(40 * vs().fov! + 70)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${((vs().fov === null ? 70 : Math.round(40 * vs().fov! + 70)) - 30) / 80 * 100}%`}
-                              onInput={(e) => {
-                                const degrees = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${(degrees - 30) / 80 * 100}%`);
-                                const fovValue = (degrees - 70) / 40;
-                                updateVideoSettings({ fov: fovValue });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* Accessibility & Motion Panel */}
-              <Show when={!isSearching() || matchesAccessibility()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconSliders />
-                      <span>Accessibility & Motion</span>
-                    </div>
-                    <span class="bento-badge">ASSISTIVE</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
-                      {/* View Bobbing */}
-                      <Show when={isInstancesSection() || matches("view bobbing", "camera motion", "walking", "bobbing")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ view_bobbing: !(vs().view_bobbing ?? true) })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">View Bobbing</span>
-                            <span class="setting-desc">Camera motion while walking</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={vs().view_bobbing ?? true}
-                              onChange={(val) => updateVideoSettings({ view_bobbing: val })}
-                              aria-label="View Bobbing"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* FOV Effects */}
-                      <Show when={isInstancesSection() || matches("fov effects", "distortion", "effects", "zoom")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">FOV Effects</span>
-                            <span class="setting-desc">{`${Math.round((vs().fov_effects ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().fov_effects === null ? 100 : Math.round(vs().fov_effects! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().fov_effects === null ? 100 : Math.round(vs().fov_effects! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ fov_effects: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Show Subtitles */}
-                      <Show when={isInstancesSection() || matches("subtitles", "show subtitles", "captions")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ show_subtitles: !(vs().show_subtitles ?? false) })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Show Subtitles</span>
-                            <span class="setting-desc">Directional sound captions on screen</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={vs().show_subtitles ?? false}
-                              onChange={(val) => updateVideoSettings({ show_subtitles: val })}
-                              aria-label="Show Subtitles"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* Controls & Mouse Panel */}
-              <Show when={!isSearching() || matchesControls()}>
-                <div class="card-gamemode-section bento-col-6">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconMousePointer />
-                      <span>Controls & Mouse</span>
-                    </div>
-                    <span class="bento-badge">INPUT & AXIS</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-stack">
-                      {/* Mouse Sensitivity */}
-                      <Show when={isInstancesSection() || matches("mouse sensitivity", "sensitivity", "aim", "mouse")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Mouse Sensitivity</span>
-                            <span class="setting-desc">{Math.round((vs().mouse_sensitivity ?? 0.5) * 200) === 200 ? "Hyperspeed" : `${Math.round((vs().mouse_sensitivity ?? 0.5) * 200)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="200"
-                              step="5"
-                              value={vs().mouse_sensitivity === null ? 100 : Math.round(vs().mouse_sensitivity! * 200)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().mouse_sensitivity === null ? 100 : Math.round(vs().mouse_sensitivity! * 200)) / 2}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct / 2}%`);
-                                updateVideoSettings({ mouse_sensitivity: pct / 200 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Invert Mouse */}
-                      <Show when={isInstancesSection() || matches("invert mouse", "invert y", "axis")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ invert_y_mouse: !(vs().invert_y_mouse ?? false) })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Invert Mouse</span>
-                            <span class="setting-desc">Invert vertical looking axis</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={vs().invert_y_mouse ?? false}
-                              onChange={(val) => updateVideoSettings({ invert_y_mouse: val })}
-                              aria-label="Invert Mouse"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Auto-Jump */}
-                      <Show when={isInstancesSection() || matches("auto-jump", "autojump", "jump")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ auto_jump: !(vs().auto_jump ?? false) })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Auto-Jump</span>
-                            <span class="setting-desc">Automatically jump up step blocks</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={vs().auto_jump ?? false}
-                              onChange={(val) => updateVideoSettings({ auto_jump: val })}
-                              aria-label="Auto-Jump"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* Audio Panel */}
-              <Show when={!isSearching() || matchesAudio()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconVolume2 />
-                      <span>Sound Levels</span>
-                    </div>
-                    <span class="bento-badge">AUDIO MIXER</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-grid">
-                      {/* Master Volume */}
-                      <Show when={isInstancesSection() || matches("master volume", "master", "sound")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Master Volume</span>
-                            <span class="setting-desc">{`${Math.round((vs().master_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().master_volume === null ? 100 : Math.round(vs().master_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().master_volume === null ? 100 : Math.round(vs().master_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ master_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Music Volume */}
-                      <Show when={isInstancesSection() || matches("music volume", "music", "soundtrack")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Music Volume</span>
-                            <span class="setting-desc">{`${Math.round((vs().music_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().music_volume === null ? 100 : Math.round(vs().music_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().music_volume === null ? 100 : Math.round(vs().music_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ music_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Weather Volume */}
-                      <Show when={isInstancesSection() || matches("weather volume", "weather", "rain", "thunder")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Weather</span>
-                            <span class="setting-desc">{`${Math.round((vs().weather_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().weather_volume === null ? 100 : Math.round(vs().weather_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().weather_volume === null ? 100 : Math.round(vs().weather_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ weather_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Hostile Creatures */}
-                      <Show when={isInstancesSection() || matches("hostile volume", "hostile", "monsters", "mobs")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Hostile Creatures</span>
-                            <span class="setting-desc">{`${Math.round((vs().hostile_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().hostile_volume === null ? 100 : Math.round(vs().hostile_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().hostile_volume === null ? 100 : Math.round(vs().hostile_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ hostile_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Blocks */}
-                      <Show when={isInstancesSection() || matches("block volume", "blocks", "placing", "breaking")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Blocks</span>
-                            <span class="setting-desc">{`${Math.round((vs().block_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().block_volume === null ? 100 : Math.round(vs().block_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().block_volume === null ? 100 : Math.round(vs().block_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ block_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Players */}
-                      <Show when={isInstancesSection() || matches("player volume", "players", "footsteps")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Players</span>
-                            <span class="setting-desc">{`${Math.round((vs().player_volume ?? 1) * 100)}%`}</span>
-                          </div>
-                          <div class="setting-control">
-                            <input
-                              type="range"
-                              min="0"
-                              max="100"
-                              step="1"
-                              value={vs().player_volume === null ? 100 : Math.round(vs().player_volume! * 100)}
-                              class="slider vs-slider"
-                              style={`--slider-pct:${(vs().player_volume === null ? 100 : Math.round(vs().player_volume! * 100))}%`}
-                              onInput={(e) => {
-                                const pct = parseInt(e.currentTarget.value);
-                                e.currentTarget.style.setProperty('--slider-pct', `${pct}%`);
-                                updateVideoSettings({ player_volume: pct / 100 });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* Window & Memory Panel */}
-              <Show when={!isSearching() || matchesWindow() || matchesMemory()}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconMaximize2 />
-                      <span>Window & Memory Defaults</span>
-                    </div>
-                    <span class="bento-badge">HARDWARE DEFAULTS</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="setting-card-grid">
-                      {/* Resolution preset dropdown */}
-                      <Show when={isInstancesSection() || matches("resolution", "window size", "dimensions", "width", "height")}>
-                        <div class="setting-row">
-                          <div class="setting-info">
-                            <span class="setting-name">Resolution</span>
-                            <span class="setting-desc">Default window size</span>
-                          </div>
-                          <div class="setting-control">
-                            <Dropdown
-                              disabled={!!vs().start_maximized}
-                              value={vs().window_width && vs().window_height ? `${vs().window_width}x${vs().window_height}` : "1280x720"}
-                              options={[
-                                { value: "1280x720", label: "1280 × 720" },
-                                { value: "1366x768", label: "1366 × 768" },
-                                { value: "1600x900", label: "1600 × 900" },
-                                { value: "1920x1080", label: "1920 × 1080" },
-                                { value: "2560x1440", label: "2560 × 1440" },
-                                { value: "3840x2160", label: "3840 × 2160" },
-                              ]}
-                              onChange={(val) => {
-                                const [w, h] = val.split("x").map(Number);
-                                updateVideoSettings({ window_width: w, window_height: h });
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Maximized toggle */}
-                      <Show when={isInstancesSection() || matches("maximized", "start maximized", "fullscreen", "monitor")}>
-                        <div
-                          class="setting-row setting-row--clickable"
-                          onClick={() => updateVideoSettings({ start_maximized: !vs().start_maximized })}
-                        >
-                          <div class="setting-info">
-                            <span class="setting-name">Maximized</span>
-                            <span class="setting-desc">Launch filled to monitor</span>
-                          </div>
-                          <div class="setting-control">
-                            <TactileSwitch
-                              checked={!!vs().start_maximized}
-                              onChange={(val) => updateVideoSettings({ start_maximized: val })}
-                              aria-label="Maximized"
-                            />
-                          </div>
-                        </div>
-                      </Show>
-
-                      {/* Maximum RAM cap */}
-                      <Show when={isInstancesSection() || matches("maximum ram", "ram", "memory", "adaptive ceiling", "heap", "mb", "gb")}>
-                        <div class="setting-row setting-row--span-2">
-                          <div class="setting-info">
-                            <span class="setting-name">Maximum RAM</span>
-                            <span class="setting-desc">Adaptive ceiling</span>
-                          </div>
-                          <div class="setting-control">
-                            <Dropdown
-                              value={String(settings()!.adaptive_ram_max_mb || 0)}
-                              options={(() => {
-                                const sysMb = systemMemoryMb() || 0;
-                                const auto = adaptiveDefaultMax(sysMb);
-                                return [
-                                  { value: "0", label: `Auto (${formatMemoryGb(auto)})` },
-                                  { value: "2048", label: "2 GB" },
-                                  { value: "3072", label: "3 GB" },
-                                  { value: "4096", label: "4 GB" },
-                                  { value: "6144", label: "6 GB" },
-                                  { value: "8192", label: "8 GB" },
-                                  { value: "10240", label: "10 GB" },
-                                  { value: "12288", label: "12 GB" },
-                                  { value: "14336", label: "14 GB" },
-                                  { value: "16384", label: "16 GB" },
-                                ];
-                              })()}
-                              onChange={(val) => {
-                                updateSetting("adaptive_ram_max_mb", parseInt(val) || 0);
-                              }}
-                            />
-                          </div>
-                        </div>
-                      </Show>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-
-              {/* Instances Panel */}
-              <Show when={!isSearching() || isInstancesSection() || (instances() || []).some(i => matches(i.name, i.game_version, i.loader.type))}>
-                <div class="card-gamemode-section bento-col-12">
-                  <div class="card-section-header">
-                    <div class="bento-card-title">
-                      <IconLayers />
-                      <span>Configure Instances</span>
-                    </div>
-                    <span class="bento-badge">INSTANCE OVERRIDES</span>
-                  </div>
-                  <div class="card-section-body">
-                    <div class="card-grid">
-                      <For each={instances() || []}>
-                        {(inst) => {
-                          const iconUrl = resolveAssetUrl(inst.icon);
-                          const colorClass = (() => {
-                            switch (inst.loader.type) {
-                              case "fabric": return "fabric";
-                              case "quilt": return "quilt";
-                              case "neoforge": return "blue";
-                              case "forge": return "orange";
-                              default: return "green";
-                            }
-                          })();
-                          return (
-                            <Show when={!isSearching() || isInstancesSection() || matches(inst.name, inst.game_version, inst.loader.type)}>
-                              <div class="card card--inst" style="cursor:pointer" onClick={() => openInstanceOptions(inst.id)}>
-                                <div class={`inst-card-thumb inst-card-icon ${colorClass}`}>
-                                  <Show when={iconUrl} fallback={
-                                    <span class="inst-card-thumb-letter">{inst.name.trim().charAt(0).toUpperCase() || "?"}</span>
-                                  }>
-                                    <img
-                                      src={iconUrl!}
-                                      alt=""
-                                      draggable={false}
-                                      onError={(e) => {
-                                        e.currentTarget.style.display = "none";
-                                      }}
-                                    />
-                                  </Show>
-                                </div>
-                                <div class="inst-card-body">
-                                  <div class="inst-card-title">{inst.name}</div>
-                                  <div class="inst-card-sub">
-                                    {inst.game_version} · {inst.mod_count} {inst.mod_count === 1 ? "mod" : "mods"} · {inst.window.width}x{inst.window.height}
-                                  </div>
-                                  <div class="inst-card-badges">
-                                    <div class="inst-card-badges-track">
-                                      <span class={`badge badge--loader ${loaderBadgeClass(inst.loader.type)}`}>{loaderLabel(inst.loader.type)}</span>
-                                      <Show when={(inst.source_platforms || []).length > 0}>
-                                        <Show
-                                          when={inst.source_platforms[0] === "curseforge"}
-                                          fallback={
-                                            <span class="badge badge--source badge--modrinth tip-below" data-tip="Modrinth"><IconModrinth /></span>
-                                          }
-                                        >
-                                          <span class="badge badge--source badge--curseforge tip-below" data-tip="CurseForge"><IconCurseForge /></span>
-                                        </Show>
-                                      </Show>
-                                      <Show when={inst.ingame_cape_supported}>
-                                        <span class="badge badge--companion tip-below" data-tip="Companion mod">
-                                          <img src="/logo.png" alt="Vermeil" draggable={false} />
-                                        </span>
-                                      </Show>
-                                    </div>
-                                  </div>
-                                </div>
-                                <div class="inst-card-arrow">
-                                  <IconChevronRight />
-                                </div>
-                              </div>
-                            </Show>
-                          );
-                        }}
-                      </For>
-                    </div>
-                  </div>
-                </div>
-              </Show>
-            </div>{/* .cards-container */}
-          </div>{/* .settings-category */}
-        </Show>
-
-        {/* ═══ KEYBINDS ═══ */}
-        <Show when={isSearching() ? matchesKeybinds() : (tab() === "all" || tab() === "keybinds")}>
-          <div class="settings-category">
-            <div class="page-header">
-              <div class="page-title-group">
-                <div class="page-title">Keybinds</div>
-                <div class="page-subtitle">Global keyboard shortcuts and in-app navigation hotkeys</div>
-              </div>
-              <button class="btn btn--sm" onClick={() => updateSetting("keybinds", {})}>Reset to Defaults</button>
-            </div>
-
-            <div class="cards-container">
-              <div class="card-gamemode-section bento-col-12">
-                <div class="card-section-header">
-                  <div class="bento-card-title">
-                    <IconBolt />
-                    <span>Global Launcher Hotkeys</span>
-                  </div>
-                  <span class="bento-badge">RECORDABLE</span>
-                </div>
-
-                <div class="card-section-body">
-                  <div class="setting-card-grid setting-card-grid--2col">
-                    <For each={KEYBINDS}>
-                      {(action) => (
-                        <Show when={isKeybindsSection() || matches(action.label, action.description, action.default)}>
-                          <div class="setting-row">
-                            <div class="setting-info">
-                              <span class="setting-name">{action.label}</span>
-                              <Show when={action.description}>
-                                <span class="setting-desc">{action.description}</span>
-                              </Show>
-                            </div>
-                            <div class="setting-control">
-                              <KeybindCapture
-                                binding={resolveBinding(action.id, settings()?.keybinds)}
-                                defaultBinding={action.default}
-                                onChange={(newBinding) => {
-                                  const current = { ...(settings()?.keybinds ?? {}) };
-                                  if (!newBinding) {
-                                    // Reset → remove override so default kicks in
-                                    delete current[action.id];
-                                  } else {
-                                    current[action.id] = newBinding;
-                                  }
-                                  updateSetting("keybinds", current);
-                                }}
-                              />
+                            <div class="settings-theme-tile-name">{t.name}</div>
+                            <div class="settings-theme-tile-swatches">
+                              <For each={t.swatches}>
+                                {(hex) => (
+                                  <span
+                                    class="theme-swatch tip-below"
+                                    data-tip={hex}
+                                    style={{ "background-color": hex }}
+                                  />
+                                )}
+                              </For>
                             </div>
                           </div>
-                        </Show>
-                      )}
+                        );
+                      }}
                     </For>
                   </div>
+                </section>
+              </Show>
 
-                  <div class="card-section-hint" style="margin-top:4px">
-                    Click a binding and press the new key combination. Escape cancels capture. The reset arrow restores default.
+              <Show when={!isSearching() || matchesInterface()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Launcher Interface</span>
                   </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Show>
-
-        {/* ═══ ABOUT ═══ */}
-        <Show when={isSearching() ? matchesAbout() : (tab() === "all" || tab() === "about")}>
-          <div class="settings-category">
-            <div class="page-header">
-              <div class="page-title-group">
-                <div class="page-title">About</div>
-                <div class="page-subtitle">Version info, release channels, and community links</div>
-              </div>
-            </div>
-
-            <div class="cards-container">
-              {/* Card 1: Software Version & Release Channel (bento-col-6) */}
-              <div class="card-gamemode-section bento-col-6">
-                <div class="card-section-header">
-                  <div class="bento-card-title">
-                    <IconRefresh />
-                    <span>Software & Release Channel</span>
-                  </div>
-                  <span class="bento-badge">v{appVersion() ?? "1.0.0"} LATEST</span>
-                </div>
-
-                <div class="card-section-body">
-                  <div class="setting-card-stack">
-                    <Show when={isAboutSection() || matches("Vermeil", "Version", appVersion())}>
-                      <div class="setting-row">
+                  <div class="settings-surface">
+                    <Show when={isAppearanceSection() || matches("window size preset", "launcher window", "window size", "preset", "dimensions")}>
+                      <div class="settings-list-row">
                         <div class="setting-info">
-                          <div style="display: flex; align-items: center; gap: 8px;">
-                            <span class="setting-name">Vermeil Launcher</span>
-                            <span
-                              class="card-section-tag"
-                              style={`font-size: 10px; font-weight: 700; padding: 2px 6px; letter-spacing: 0.5px; background: ${isCurrentExperimental() ? "rgba(234, 179, 8, 0.15)" : "rgba(16, 185, 129, 0.15)"}; color: ${isCurrentExperimental() ? "#eab308" : "#10b981"}; border: 1px solid ${isCurrentExperimental() ? "rgba(234, 179, 8, 0.3)" : "rgba(16, 185, 129, 0.3)"};`}
-                            >
-                              {isCurrentExperimental() ? "EXPERIMENTAL" : "STABLE"}
-                            </span>
-                          </div>
-                          <span class="setting-desc">Version {appVersion() || "..."} (Tauri v2 · SolidJS)</span>
-                        </div>
-                        <div class="setting-control">
-                          <span class="bento-badge">v{appVersion() ?? "1.0.0"}</span>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* Release Channel Selector */}
-                    <Show when={isAboutSection() || matches("Release Channel", "Update channel", "channel", "stable", "experimental")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Release Channel</span>
-                          <span class="setting-desc">
-                            {activeChannel() === "experimental"
-                              ? "Opted in to bleeding-edge test builds"
-                              : "Standard verified production releases"}
-                          </span>
-                        </div>
-                        <div class="setting-control">
-                          <div class="update-channel-pills">
-                            <button
-                              type="button"
-                              class={`update-channel-pill ${activeChannel() === "stable" ? "active" : ""}`}
-                              onClick={() => handleChannelSwitch("stable")}
-                            >
-                              Stable
-                            </button>
-                            <button
-                              type="button"
-                              class={`update-channel-pill ${activeChannel() === "experimental" ? "active" : ""}`}
-                              onClick={() => handleChannelSwitch("experimental")}
-                            >
-                              Experimental
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* Window Size Preset */}
-                    <Show when={isAboutSection() || matches("Window size preset", "Launcher window size preset", "window size", "preset", "dimensions", "resolution")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Window size preset</span>
+                          <span class="setting-name">Launcher window size</span>
                           <span class="setting-desc">Dimensions and initial scale for the launcher window</span>
                         </div>
                         <div class="setting-control">
@@ -2664,152 +2290,470 @@ const Settings: Component = () => {
                       </div>
                     </Show>
 
-                    {/* Auto-update launcher */}
-                    <Show when={isAboutSection() || matches("Auto-update launcher", "Automatically checks for updates", "update", "updates", "updater")}>
+                    <Show when={isAppearanceSection() || matches("Auto-hide dock", "Hide floating dock across all screens until hovered", "dock", "autohide", "floating dock")}>
                       <div
-                        class="setting-row setting-row--clickable"
-                        onClick={() => updateSetting("auto_update", !settings()!.auto_update)}
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("auto_hide_dock", !settings()!.auto_hide_dock)}
                       >
                         <div class="setting-info">
-                          <span class="setting-name">Auto-update launcher</span>
-                          <span class="setting-desc">Silently check for new versions on startup</span>
+                          <span class="setting-name">Auto-hide floating dock</span>
+                          <span class="setting-desc">Hides floating dock across all screens until hovered</span>
                         </div>
                         <div class="setting-control">
                           <TactileSwitch
-                            checked={settings()!.auto_update}
-                            onChange={(val) => updateSetting("auto_update", val)}
-                            aria-label="Auto-update launcher"
+                            checked={settings()!.auto_hide_dock}
+                            onChange={(val) => updateSetting("auto_hide_dock", val)}
+                            aria-label="Auto-hide floating dock"
                           />
                         </div>
                       </div>
                     </Show>
 
-                    {/* Check for updates */}
-                    <Show when={isAboutSection() || matches("Check for updates", "Manually check for a new version", "update")}>
-                      <div class="setting-row">
+                    <Show when={isAppearanceSection() || matches("Pagination dock position", "Position and orientation of the pagination dock", "pagination", "page dock")}>
+                      <div class="settings-list-row">
                         <div class="setting-info">
-                          <span class="setting-name">Manual update check</span>
-                          <span class="setting-desc">
-                            Query releases on the {activeChannel() === "experimental" ? "Experimental" : "Stable"} channel
-                          </span>
+                          <span class="setting-name">Pagination dock position</span>
+                          <span class="setting-desc">Position and orientation of the page indicator</span>
                         </div>
                         <div class="setting-control">
-                          <button
-                            class="btn btn--sm"
-                            disabled={checkingUpdate()}
-                            onClick={handleManualUpdateCheck}
+                          <Dropdown
+                            width="150px"
+                            value={settings()!.pagination_position || "bottom"}
+                            options={[
+                              { value: "bottom", label: "Bottom Centered" },
+                              { value: "left", label: "Left Centered" },
+                              { value: "right", label: "Right Centered" },
+                            ]}
+                            onChange={(val) => updateSetting("pagination_position", val as "bottom" | "left" | "right")}
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isAppearanceSection() || matches("Boot splash", "Show the animated logo splash on startup", "splash", "startup", "boot")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("splash_screen", !settings()!.splash_screen)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Boot splash animation</span>
+                          <span class="setting-desc">Show animated logo splash on launcher startup</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.splash_screen}
+                            onChange={(val) => updateSetting("splash_screen", val)}
+                            aria-label="Boot splash animation"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isAppearanceSection() || matches("Download notifications", "Show toast notifications when downloads start and complete", "toasts", "download toast", "notifications")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("download_toasts", !settings()!.download_toasts)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Download notifications</span>
+                          <span class="setting-desc">Show toast notifications for downloads</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.download_toasts}
+                            onChange={(val) => updateSetting("download_toasts", val)}
+                            aria-label="Download notifications"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                5. BEHAVIOR & SYNC (Companion, Discord, Tray, Logs, Safety)
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesBehaviorTab() : tab() === "behavior"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Behavior &amp; Sync</div>
+                    <div class="settings-pane-subtitle">Companion mod integration, Discord presence, and process lifecycle</div>
+                  </div>
+                </div>
+              </Show>
+
+              <Show when={!isSearching() || matchesIntegrations()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Integrations</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isBehaviorSection() || matches("Vermeil companion mod", "Auto-install companion mod", "companion", "in-game cape", "companion mod")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("enable_companion_mod", !(settings()!.enable_companion_mod ?? true))}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Global companion auto-install</span>
+                          <span class="setting-desc">Installs Vermeil Companion automatically during instance preparation</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.enable_companion_mod ?? true}
+                            onChange={(val) => updateSetting("enable_companion_mod", val)}
+                            aria-label="Global companion auto-install"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isBehaviorSection() || matches("Discord Rich Presence", "Display playing status", "discord", "rpc", "rich presence")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("discord_rpc", !settings()!.discord_rpc)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Discord Rich Presence</span>
+                          <span class="setting-desc">Show active instance and game status in Discord</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.discord_rpc}
+                            onChange={(val) => updateSetting("discord_rpc", val)}
+                            aria-label="Discord Rich Presence"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+
+              <Show when={!isSearching() || matchesLifecycle()}>
+                <section class="settings-group">
+                  <div class="settings-group-header">
+                    <span class="settings-group-title">Launch Lifecycle &amp; Safety</span>
+                  </div>
+                  <div class="settings-surface">
+                    <Show when={isBehaviorSection() || matches("Minimize to tray on launch", "Hides launcher when game starts", "tray", "minimize", "hide", "close")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("close_on_launch", !settings()!.close_on_launch)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Minimize to tray on launch</span>
+                          <span class="setting-desc">Hides the launcher window when Minecraft starts</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.close_on_launch}
+                            onChange={(val) => updateSetting("close_on_launch", val)}
+                            aria-label="Minimize to tray on launch"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isBehaviorSection() || matches("Pop out logs on launch", "Opens the game log in a separate window", "logs", "popout", "console")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("popout_logs", !settings()!.popout_logs)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Pop out logs on launch</span>
+                          <span class="setting-desc">Opens the live game console in a separate window</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.popout_logs}
+                            onChange={(val) => updateSetting("popout_logs", val)}
+                            aria-label="Pop out logs on launch"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isBehaviorSection() || matches("Show snapshots", "Include experimental versions", "snapshots", "snapshot", "experimental")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("show_snapshots", !settings()!.show_snapshots)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Show Minecraft snapshots</span>
+                          <span class="setting-desc">Include experimental Minecraft snapshots when creating instances</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.show_snapshots}
+                            onChange={(val) => updateSetting("show_snapshots", val)}
+                            aria-label="Show Minecraft snapshots"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+
+                    <Show when={isBehaviorSection() || matches("Force delete", "Skip confirmation when deleting instances", "delete", "remove", "confirmation")}>
+                      <div
+                        class="settings-list-row clickable"
+                        onClick={() => updateSetting("force_delete", !settings()!.force_delete)}
+                      >
+                        <div class="setting-info">
+                          <span class="setting-name">Force direct delete</span>
+                          <span class="setting-desc">Skip confirmation dialog when removing instances</span>
+                        </div>
+                        <div class="setting-control">
+                          <TactileSwitch
+                            checked={settings()!.force_delete}
+                            onChange={(val) => updateSetting("force_delete", val)}
+                            aria-label="Force direct delete"
+                          />
+                        </div>
+                      </div>
+                    </Show>
+                  </div>
+                </section>
+              </Show>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                6. KEYBINDS
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesKeybinds() : tab() === "keybinds"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">Keybinds</div>
+                    <div class="settings-pane-subtitle">Global keyboard shortcuts and in-app navigation hotkeys</div>
+                  </div>
+                  <button type="button" class="btn btn--sm" onClick={() => updateSetting("keybinds", {})}>
+                    Reset to Defaults
+                  </button>
+                </div>
+              </Show>
+
+              <section class="settings-group">
+                <div class="settings-group-header">
+                  <span class="settings-group-title">Global Launcher Hotkeys</span>
+                  <span class="settings-group-hint">Click a binding &amp; press new keys · Escape cancels</span>
+                </div>
+                <div class="settings-keybinds-grid">
+                  <For each={KEYBINDS}>
+                    {(action) => (
+                      <Show when={isKeybindsSection() || matches(action.label, action.description, action.default)}>
+                        <div class="settings-list-row">
+                          <div class="setting-info">
+                            <span class="setting-name">{action.label}</span>
+                            <Show when={action.description}>
+                              <span class="setting-desc">{action.description}</span>
+                            </Show>
+                          </div>
+                          <div class="setting-control">
+                            <KeybindCapture
+                              binding={resolveBinding(action.id, settings()?.keybinds)}
+                              defaultBinding={action.default}
+                              onChange={(newBinding) => {
+                                const current = { ...(settings()?.keybinds ?? {}) };
+                                if (!newBinding) {
+                                  delete current[action.id];
+                                } else {
+                                  current[action.id] = newBinding;
+                                }
+                                updateSetting("keybinds", current);
+                              }}
+                            />
+                          </div>
+                        </div>
+                      </Show>
+                    )}
+                  </For>
+                </div>
+              </section>
+            </Show>
+
+            {/* ═══════════════════════════════════════════════════════════════
+                7. ABOUT & UPDATES
+                ═══════════════════════════════════════════════════════════════ */}
+            <Show when={isSearching() ? matchesAbout() : tab() === "about"}>
+              <Show when={!isSearching()}>
+                <div class="settings-pane-header">
+                  <div>
+                    <div class="settings-pane-title">About &amp; Updates</div>
+                    <div class="settings-pane-subtitle">Version info, release channels, privacy, and open-source links</div>
+                  </div>
+                </div>
+              </Show>
+
+              <section class="settings-group">
+                <div class="settings-group-header">
+                  <span class="settings-group-title">Software &amp; Release Channel</span>
+                </div>
+                <div class="settings-surface">
+                  <Show when={isAboutSection() || matches("Vermeil", "Version", appVersion())}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <div style="display: flex; align-items: center; gap: 8px;">
+                          <span class="setting-name">Vermeil Launcher</span>
+                          <span
+                            class="card-section-tag"
+                            style={`font-size: 10px; font-weight: 700; padding: 2px 6px; letter-spacing: 0.5px; background: ${isCurrentExperimental() ? "rgba(234, 179, 8, 0.15)" : "rgba(16, 185, 129, 0.15)"}; color: ${isCurrentExperimental() ? "#eab308" : "#10b981"}; border: 1px solid ${isCurrentExperimental() ? "rgba(234, 179, 8, 0.3)" : "rgba(16, 185, 129, 0.3)"};`}
                           >
-                            {checkingUpdate() ? "Checking..." : "Check now"}
-                          </button>
-                        </div>
-                      </div>
-                    </Show>
-                  </div>
-                </div>
-              </div>
-
-              {/* Card 2: Project, Community & Legal (bento-col-6) */}
-              <div class="card-gamemode-section bento-col-6">
-                <div class="card-section-header">
-                  <div class="bento-card-title">
-                    <IconGlobe />
-                    <span>Project & Community</span>
-                  </div>
-                  <span class="bento-badge">OPEN SOURCE</span>
-                </div>
-
-                <div class="card-section-body">
-                  <div class="setting-card-stack">
-                    {/* Website */}
-                    <Show when={isAboutSection() || matches("Website", "vermeillauncher.app")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Official Website</span>
-                          <span class="setting-desc">vermeillauncher.app</span>
-                        </div>
-                        <div class="setting-control">
-                          <button class="btn btn--sm" onClick={() => openUrl("https://vermeillauncher.app/")}>
-                            <IconGlobe />
-                            Visit
-                          </button>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* GitHub */}
-                    <Show when={isAboutSection() || matches("GitHub", "Repository", "Source code")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">GitHub Repository</span>
-                          <span class="setting-desc">Source code, issues, and discussions</span>
-                        </div>
-                        <div class="setting-control">
-                          <button class="btn btn--sm btn--icon tip-right" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher")} data-tip="Open GitHub" aria-label="GitHub Repository">
-                            <svg viewBox="0 0 24 24" fill="currentColor" style="width:14px;height:14px"><path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0 0 24 12c0-6.63-5.37-12-12-12z"/></svg>
-                          </button>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* Privacy */}
-                    <Show when={isAboutSection() || matches("Privacy", "No data is collected")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Privacy Policy</span>
-                          <span class="setting-desc">Zero telemetry, local device storage only</span>
-                        </div>
-                        <div class="setting-control">
-                          <button class="btn btn--sm" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher/blob/main/PRIVACY.md")}>
-                            Read policy
-                          </button>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* License */}
-                    <Show when={isAboutSection() || matches("License", "GPLv3", "Open source")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Open Source License</span>
-                          <span class="setting-desc">GNU General Public License v3.0 (or later)</span>
-                        </div>
-                        <div class="setting-control">
-                          <button class="btn btn--sm" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher/blob/main/LICENSE")}>
-                            View license
-                          </button>
-                        </div>
-                      </div>
-                    </Show>
-
-                    {/* Disclaimer */}
-                    <Show when={isAboutSection() || matches("Disclaimer", "unofficial Minecraft launcher")}>
-                      <div class="setting-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Disclaimer</span>
-                          <span class="setting-desc" style="line-height:1.4">
-                            Unofficial launcher. Not affiliated with or endorsed by Mojang or Microsoft.
+                            {isCurrentExperimental() ? "EXPERIMENTAL" : "STABLE"}
                           </span>
                         </div>
-                        <div class="setting-control">
-                          <span class="bento-badge">GPLv3</span>
+                        <span class="setting-desc">Version {appVersion() || "..."} (Tauri v2 · SolidJS)</span>
+                      </div>
+                      <div class="setting-control">
+                        <button
+                          class="btn btn--sm btn--primary"
+                          disabled={checkingUpdate()}
+                          onClick={handleManualUpdateCheck}
+                        >
+                          {checkingUpdate() ? "Checking..." : "Check for updates"}
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={isAboutSection() || matches("Release Channel", "Update channel", "channel", "stable", "experimental")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Release channel</span>
+                        <span class="setting-desc">
+                          {activeChannel() === "experimental"
+                            ? "Opted in to bleeding-edge test builds"
+                            : "Standard verified production releases"}
+                        </span>
+                      </div>
+                      <div class="setting-control">
+                        <div class="update-channel-pills">
+                          <button
+                            type="button"
+                            class={`update-channel-pill ${activeChannel() === "stable" ? "active" : ""}`}
+                            onClick={() => handleChannelSwitch("stable")}
+                          >
+                            Stable
+                          </button>
+                          <button
+                            type="button"
+                            class={`update-channel-pill ${activeChannel() === "experimental" ? "active" : ""}`}
+                            onClick={() => handleChannelSwitch("experimental")}
+                          >
+                            Experimental
+                          </button>
                         </div>
                       </div>
-                    </Show>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-        </Show>
+                    </div>
+                  </Show>
 
-        {/* Empty state when search has no results */}
-        <Show when={!hasAnyMatches()}>
-          <div class="settings-no-results">
-            No settings found matching "{search()}"
-          </div>
-        </Show>
-        </Show>
-        </div>{/* .settings-content */}
+                  <Show when={isAboutSection() || matches("Auto-update launcher", "Automatically checks for updates", "update", "updates", "updater")}>
+                    <div
+                      class="settings-list-row clickable"
+                      onClick={() => updateSetting("auto_update", !settings()!.auto_update)}
+                    >
+                      <div class="setting-info">
+                        <span class="setting-name">Auto-update launcher</span>
+                        <span class="setting-desc">Silently check for new versions on startup</span>
+                      </div>
+                      <div class="setting-control">
+                        <TactileSwitch
+                          checked={settings()!.auto_update}
+                          onChange={(val) => updateSetting("auto_update", val)}
+                          aria-label="Auto-update launcher"
+                        />
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+              </section>
+
+              <section class="settings-group">
+                <div class="settings-group-header">
+                  <span class="settings-group-title">Project &amp; Legal</span>
+                </div>
+                <div class="settings-surface">
+                  <Show when={isAboutSection() || matches("Website", "vermeillauncher.app")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Official Website</span>
+                        <span class="setting-desc">vermeillauncher.app</span>
+                      </div>
+                      <div class="setting-control">
+                        <button class="btn btn--sm" onClick={() => openUrl("https://vermeillauncher.app/")}>
+                          <IconGlobe /> Visit
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={isAboutSection() || matches("GitHub", "Repository", "Source code")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">GitHub Repository</span>
+                        <span class="setting-desc">Source code, issues, and discussions</span>
+                      </div>
+                      <div class="setting-control">
+                        <button class="btn btn--sm" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher")}>
+                          Open GitHub
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={isAboutSection() || matches("Privacy", "No data is collected", "telemetry")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Privacy Policy</span>
+                        <span class="setting-desc">Zero telemetry, local device storage only</span>
+                      </div>
+                      <div class="setting-control">
+                        <button class="btn btn--sm" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher/blob/main/PRIVACY.md")}>
+                          Read policy
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={isAboutSection() || matches("License", "GPLv3", "Open source")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Open Source License</span>
+                        <span class="setting-desc">GNU General Public License v3.0 (or later)</span>
+                      </div>
+                      <div class="setting-control">
+                        <button class="btn btn--sm" onClick={() => openUrl("https://github.com/VermeilDev/Vermeil-Launcher/blob/main/LICENSE")}>
+                          View license
+                        </button>
+                      </div>
+                    </div>
+                  </Show>
+
+                  <Show when={isAboutSection() || matches("Disclaimer", "unofficial Minecraft launcher")}>
+                    <div class="settings-list-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Disclaimer</span>
+                        <span class="setting-desc">Unofficial launcher. Not affiliated with or endorsed by Mojang or Microsoft.</span>
+                      </div>
+                      <div class="setting-control">
+                        <span class="bento-badge">GPLv3</span>
+                      </div>
+                    </div>
+                  </Show>
+                </div>
+              </section>
+            </Show>
+
+            {/* Empty state when search has no results */}
+            <Show when={!hasAnyMatches()}>
+              <div class="settings-no-results">
+                No settings found matching "{search()}"
+              </div>
+            </Show>
+          </Show>
+        </div>{/* .settings-pane */}
+      </div>{/* .settings-rail-shell */}
 
       {/* Chooser modal — rendered at the screen root so it overlays the
           Settings tabs when the Detect action returns multiple matches. The

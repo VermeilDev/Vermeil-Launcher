@@ -131,6 +131,7 @@
   --space-8: 32px;
 
   /* --- Tight Hardware Border-Radius Scale --- */
+  --radius-dot: 1.5px;
   --radius-xs: 5px;
   --radius-sm: 7px;
   --radius-md: 11px;
@@ -326,7 +327,7 @@ body {
 /* Tight hardware radius defaults for small status dots and avatars */
 .dot-green,
 .dock-btn-dot,
-.dock-dot { border-radius: 2px; }
+.dock-dot { border-radius: var(--radius-dot); }
 .player-head { border-radius: 4px; }
 
 

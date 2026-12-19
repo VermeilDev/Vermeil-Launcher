@@ -89,9 +89,9 @@
 
 .pag-dot {
   appearance: none;
-  height: 5px;
-  width: 5px;
-  border-radius: 2px;
+  height: 6px;
+  width: 6px;
+  border-radius: var(--radius-dot);
   border: none;
   background: rgba(255, 255, 255, 0.26);
   cursor: pointer;
@@ -1014,7 +1014,7 @@
 .settings-save-bar-dot {
   width: 7px;
   height: 7px;
-  border-radius: 2px;
+  border-radius: var(--radius-dot);
   background: var(--accent);
   flex-shrink: 0;
 }
