@@ -46,7 +46,7 @@ fn focus_minecraft_window_async(pid: u32, maximize: bool) {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         BringWindowToTop, EnumWindows, GetForegroundWindow, GetWindowThreadProcessId,
-        IsWindowVisible, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST,
+        IsWindowVisible, IsZoomed, SetForegroundWindow, SetWindowPos, ShowWindow, HWND_NOTOPMOST,
         HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SW_MAXIMIZE,
     };
 
@@ -159,19 +159,19 @@ fn focus_minecraft_window_async(pid: u32, maximize: bool) {
     }
 
     std::thread::spawn(move || {
-        // Poll up to 120 s in 500 ms increments. Heavy modpacks legitimately
-        // take 45–90 s to reach their first GLFW window on a cold start;
-        // 120 s adds margin without committing the thread to forever-poll
-        // when something genuinely went wrong.
-        const POLL_INTERVAL: Duration = Duration::from_millis(500);
-        const MAX_ITERATIONS: u32 = 240; // 240 × 500 ms = 120 s
+        // Poll up to 120 s in tight 30 ms increments so newly created windows
+        // are focused (and, for non-Companion instances, maximized) before
+        // early splash frames settle. Heavy modpacks routinely take 45–90 s on
+        // cold start, so 4000 × 30 ms = 120 s keeps the same safety ceiling.
+        const POLL_INTERVAL: Duration = Duration::from_millis(30);
+        const MAX_ITERATIONS: u32 = 4000;
 
-        for _ in 0..MAX_ITERATIONS {
+        for iter in 0..MAX_ITERATIONS {
             std::thread::sleep(POLL_INTERVAL);
 
-            // Bail early if the JVM is gone — no point hunting for a window
-            // that will never appear.
-            if !is_pid_alive(pid) {
+            // Check process liveness roughly every 450 ms instead of every 30 ms
+            // to keep handle churn minimal while still exiting promptly on crash.
+            if iter % 15 == 0 && !is_pid_alive(pid) {
                 tracing::debug!(
                     "Maximize watcher: PID {} exited before its window appeared; stopping poll",
                     pid
@@ -188,9 +188,10 @@ fn focus_minecraft_window_async(pid: u32, maximize: bool) {
             unsafe {
                 EnumWindows(Some(enum_proc), &mut data as *mut _ as LPARAM);
                 if !data.found_hwnd.is_null() {
-                    // Only resize when the user asked for a maximized window;
-                    // otherwise leave GLFW's launch-size window as-is.
-                    if maximize {
+                    // Only call SW_MAXIMIZE if the user asked for maximized AND
+                    // the window wasn't already created natively maximized by
+                    // Vermeil Companion's WindowMixin (IsZoomed == 0).
+                    if maximize && IsZoomed(data.found_hwnd) == 0 {
                         ShowWindow(data.found_hwnd, SW_MAXIMIZE);
                     }
                     // Whether or not we maximized, a window created by a
@@ -1281,6 +1282,13 @@ pub async fn launch(
     // per-instance values (for backwards compat) and then hard defaults.
     let global_vs = global_settings.as_ref().map(|s| &s.video_settings);
     let win_maximized = global_vs.and_then(|v| v.start_maximized).unwrap_or(false);
+    // Signal Vermeil Companion's WindowMixin to open the SDL3/GLFW window
+    // natively maximized on frame 0 (zero post-show resize/splash distortion).
+    // Ignored harmlessly by vanilla/unmodded instances, which fall back to the
+    // Win32 watcher below.
+    if win_maximized {
+        jvm_args.push("-Dvermeil.startMaximized=true".to_string());
+    }
     // Initial window dimensions used by Minecraft's GLFW window. When
     // `start_maximized` is off, these are the explicit resolution. When it's
     // on, the block just below overrides them to monitor size (resolution is
