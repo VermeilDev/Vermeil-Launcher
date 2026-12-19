@@ -1,20 +1,11 @@
-## 0.1.0 (Alpha Build 25)
-
-### Added
-
-- Click-and-drag paint multi-selection in both Browse and Installed modes on the Instance screen (hold left-click and hover across rows to select or deselect)
-- Offline local metadata lookup and clear offline preview notice when scanning share codes without an internet connection
+## 0.1.0 (Alpha Build 26)
 
 ### Changed
 
-- Overhauled the Share Code pipeline with compact binary payloads, instant repeat-copy caching, cached modpack version/icon metadata, 15-minute cloud code expiry, and fast offline fallback
-- Parallelized Modrinth and CurseForge metadata lookups during Share Code previews so large 300+ mod packs scan in under a second
-- Centered the empty Downloads transfer stage with quick navigation actions and ambient voxel embers
+- Redesigned Settings with a centered sidebar rail (`Launch & Hardware`, `Game Defaults`, `Storage & Network`, `Appearance`, `Behavior & Sync`, `Keybinds`, and `About`) so window, resolution, memory, GC, and Java defaults are immediately accessible without scrolling
+- Organized Game Defaults into focused sub-tabs (`Video`, `Controls & Assist`, `Audio Mixer`, `Per-Instance`) and moved Launcher Window Size into Appearance
+- Replaced circular status dots across the titlebar, Downloads, Account, Home, Skins, Library, Setup/Import, and Instance screens with consistent rounded-square indicators (`--radius-dot`)
 
 ### Fixed
 
-- Hardened cloud Share Code resolution with strict payload validation, URL/icon allowlisting, extension checks, and item deduplication matching the offline codec
-- Fixed CurseForge mods marked as manual inside modpacks being misclassified as Modrinth during Share Code export
-- Fixed unshareable local custom jars showing raw SHA-1 hashes in Share Code previews; local-only jars are now cleanly skipped and reported in the copy toast
-- Fixed disabled modpack delta items, datapack category labels, and double-click races on the Share button
-- Fixed sluggish Downloads history clearing by batching UI state updates and deferring disk persistence
+- Fixed mid-splash window distortion when launching Minecraft maximized by passing `-Dvermeil.startMaximized=true` to Vermeil Companion, polling the window handle every 30ms, and skipping redundant maximize calls if the window is already maximized
