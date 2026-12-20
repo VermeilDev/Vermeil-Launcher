@@ -730,7 +730,7 @@ const Account: Component = () => {
                                 </Show>
                               }
                             >
-                              <span class="acct-badge acct-badge--warn tip-left" data-tip="Session expired">
+                              <span class="acct-badge acct-badge--warn" data-tip="Session expired">
                                 Expired
                               </span>
                             </Show>
@@ -750,7 +750,7 @@ const Account: Component = () => {
 
                             <button
                               type="button"
-                              class="acct-remove-btn tip-left"
+                              class="acct-remove-btn"
                               data-tip={`Remove ${acc.name}`}
                               aria-label={`Remove ${acc.name}`}
                               onClick={(e) => {

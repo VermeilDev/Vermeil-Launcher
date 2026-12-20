@@ -3959,6 +3959,17 @@
   gap: 6px;
   flex-shrink: 0;
 }
+/* Render right-edge row tooltips inline to the left so .acct-profiles-scroll never clips them */
+.acct-profile-right [data-tip]::after {
+  top: 50%;
+  bottom: auto;
+  left: auto;
+  right: calc(100% + 8px);
+  transform: translate(3px, -50%);
+}
+.acct-profile-right [data-tip]:hover::after {
+  transform: translate(0, -50%);
+}
 
 .acct-badge {
   display: inline-flex;
