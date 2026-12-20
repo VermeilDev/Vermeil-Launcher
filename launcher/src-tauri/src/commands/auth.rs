@@ -97,6 +97,10 @@ const REFRESH_BUFFER_SECS: i64 = 300;
 /// do not encounter mid-game authentication failures.
 const PRE_LAUNCH_REFRESH_WINDOW_SECS: i64 = 7200;
 
+/// Single-flight async lock preventing concurrent Microsoft OAuth refreshes from racing
+/// and colliding on Microsoft's rotating refresh tokens (RFC 9700).
+static MS_REFRESH_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 /// Get the currently active account (with auto-refresh if expired).
 #[tauri::command]
 pub async fn get_active_account() -> Result<Option<AccountSummary>, String> {
@@ -113,16 +117,32 @@ pub async fn get_active_account() -> Result<Option<AccountSummary>, String> {
         && accounts[active_idx].refresh_token.as_ref().map(|rt| !rt.is_empty()).unwrap_or(false);
 
     if needs_refresh {
-        let refresh_token = accounts[active_idx].refresh_token.clone().unwrap_or_default();
-        match auth::refresh_token(&refresh_token).await {
-            Ok(refreshed) => {
-                let _ = update_account_session(&mut accounts, active_idx, refreshed);
-            }
-            Err(e) => {
-                tracing::error!("Token refresh failed: {}", e);
-                reauth_required = true;
+        let _refresh_guard = MS_REFRESH_LOCK.lock().await;
+        // Re-read inside lock in case a concurrent refresh already updated the session
+        accounts = load_accounts();
+        let now = chrono::Utc::now().timestamp();
+        let Some(idx) = accounts.iter().position(|a| a.active && !a.is_offline) else {
+            return Ok(accounts.into_iter().find(|a| a.active).map(|a| a.to_summary(false)));
+        };
+        let still_needs_refresh = accounts[idx].expires_at <= now + REFRESH_BUFFER_SECS
+            && accounts[idx].refresh_token.as_ref().map(|rt| !rt.is_empty()).unwrap_or(false);
+        if still_needs_refresh {
+            let refresh_token = accounts[idx].refresh_token.clone().unwrap_or_default();
+            match auth::refresh_token(&refresh_token).await {
+                Ok(refreshed) => {
+                    if let Err(e) = update_account_session(&mut accounts, idx, refreshed) {
+                        tracing::error!("Failed to persist refreshed session: {}", e);
+                    }
+                }
+                Err(e) => {
+                    tracing::error!("Token refresh failed: {}", e);
+                    reauth_required = true;
+                }
             }
         }
+        let active = &accounts[idx];
+        let expired_without_refresh = active.expires_at < now && active.refresh_token.is_none();
+        return Ok(Some(active.to_summary(reauth_required || expired_without_refresh)));
     }
 
     let active = &accounts[active_idx];
@@ -167,21 +187,42 @@ pub async fn get_launch_account() -> Result<(String, String, String), String> {
     }
 
     if needs_refresh {
-        if let Some(refresh_tok) = accounts[active_idx].refresh_token.as_ref().filter(|rt| !rt.is_empty()) {
-            match auth::refresh_token(refresh_tok).await {
-                Ok(refreshed) => {
-                    let _ = update_account_session(&mut accounts, active_idx, refreshed);
-                }
-                Err(e) => {
-                    tracing::warn!("Launch token refresh attempt failed: {}", e);
-                    if accounts[active_idx].expires_at <= now {
-                        return Err(format!("Minecraft session expired. Please sign in again: {}", e));
+        let prev_access = accounts[active_idx].access_token.clone();
+        let _refresh_guard = MS_REFRESH_LOCK.lock().await;
+        // Re-read inside lock so a just-completed concurrent refresh is reused instead of double-rotating
+        accounts = load_accounts();
+        let now = chrono::Utc::now().timestamp();
+        let active_idx = accounts.iter().position(|a| a.active)
+            .or(if !accounts.is_empty() { Some(0) } else { None })
+            .ok_or_else(|| "No account found. Please sign in with your Microsoft account first.".to_string())?;
+
+        let already_refreshed = !accounts[active_idx].access_token.is_empty()
+            && accounts[active_idx].access_token != prev_access
+            && accounts[active_idx].expires_at > now + PRE_LAUNCH_REFRESH_WINDOW_SECS;
+
+        if !already_refreshed {
+            if let Some(refresh_tok) = accounts[active_idx].refresh_token.as_ref().filter(|rt| !rt.is_empty()) {
+                match auth::refresh_token(refresh_tok).await {
+                    Ok(refreshed) => {
+                        update_account_session(&mut accounts, active_idx, refreshed)?;
+                    }
+                    Err(e) => {
+                        tracing::warn!("Launch token refresh attempt failed: {}", e);
+                        if accounts[active_idx].expires_at <= now {
+                            return Err(format!("Minecraft session expired. Please sign in again: {}", e));
+                        }
                     }
                 }
+            } else if accounts[active_idx].expires_at <= now {
+                return Err("Minecraft session expired. Please sign in with your Microsoft account again.".to_string());
             }
-        } else if accounts[active_idx].expires_at <= now {
-            return Err("Minecraft session expired. Please sign in with your Microsoft account again.".to_string());
         }
+
+        let account = &accounts[active_idx];
+        if account.access_token.is_empty() || account.access_token == "0" {
+            return Err("Invalid session token. Please sign in again.".to_string());
+        }
+        return Ok((account.name.clone(), account.id.clone(), account.access_token.clone()));
     }
 
     let account = &accounts[active_idx];
@@ -311,8 +352,8 @@ fn load_accounts() -> Vec<MinecraftProfile> {
         // Hydrate in-memory profile from the secure credentials vault
         if !account.is_offline {
             if let Ok(Some(creds)) = credentials::get_account_credentials(&account.id) {
-                account.access_token = creds.access_token;
-                account.refresh_token = creds.refresh_token;
+                account.access_token = creds.access_token.clone();
+                account.refresh_token = creds.refresh_token.clone();
             }
 
             // Synchronize expires_at with genuine JWT expiration claim if available
@@ -349,12 +390,13 @@ fn update_account_session(
         access_token: refreshed.access_token.clone(),
         refresh_token: refreshed.refresh_token.clone(),
     };
-    let _ = credentials::save_account_credentials(&account.id, &creds);
+    credentials::save_account_credentials(&account.id, &creds)
+        .map_err(|e| format!("Failed to persist credentials for {}: {}", account.id, e))?;
 
-    account.access_token = refreshed.access_token;
-    account.refresh_token = refreshed.refresh_token;
+    account.access_token = refreshed.access_token.clone();
+    account.refresh_token = refreshed.refresh_token.clone();
     account.expires_at = refreshed.expires_at;
-    account.name = refreshed.name;
+    account.name = refreshed.name.clone();
 
     save_accounts(accounts)
 }
@@ -416,6 +458,11 @@ mod tests {
             skin_path: None,
             active: true,
         };
+
+        let dbg = format!("{:?}", profile);
+        assert!(!dbg.contains("super_secret_mc_token"));
+        assert!(!dbg.contains("super_secret_ms_refresh"));
+        assert!(dbg.contains("[REDACTED]"));
 
         let accounts = vec![profile];
         let json = serde_json::to_string(&accounts).unwrap();

@@ -11,9 +11,10 @@
 //! - Sandboxed storage: backup files remain completely hidden from the user's regular Google Drive UI
 
 use std::collections::HashMap;
+use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD as BASE64_URL_SAFE};
 use chrono::Utc;
 use rand::Rng;
@@ -21,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::sync::oneshot;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::models::settings::{GlobalVideoSettings, LauncherSettings};
 use crate::services::settings_service;
@@ -519,22 +521,88 @@ pub fn is_cloud_connected() -> bool {
     token_file_path().exists()
 }
 
-#[derive(Debug, Serialize, Deserialize, Clone)]
+/// Short-lived Google access tokens (60m lifetime) are kept in-memory only (50m TTL)
+/// and wiped on drop rather than written to `google_cloud.enc` on every refresh.
+const ACCESS_TOKEN_CACHE_TTL: Duration = Duration::from_secs(50 * 60);
+
+struct CachedAccessToken {
+    token: Zeroizing<String>,
+    expires_at: Instant,
+}
+
+static CACHED_ACCESS_TOKEN: RwLock<Option<CachedAccessToken>> = RwLock::new(None);
+static GOOGLE_TOKEN_LOCK: Mutex<()> = Mutex::new(());
+
+fn cache_access_token(token: &str) {
+    if token.is_empty() {
+        return;
+    }
+    if let Ok(mut lock) = CACHED_ACCESS_TOKEN.write() {
+        *lock = Some(CachedAccessToken {
+            token: Zeroizing::new(token.to_string()),
+            expires_at: Instant::now() + ACCESS_TOKEN_CACHE_TTL,
+        });
+    }
+}
+
+fn get_cached_access_token() -> Option<String> {
+    if let Ok(lock) = CACHED_ACCESS_TOKEN.read() {
+        if let Some(ref cached) = *lock {
+            if Instant::now() < cached.expires_at {
+                return Some((*cached.token).clone());
+            }
+        }
+    }
+    None
+}
+
+fn take_cached_access_token() -> Option<Zeroizing<String>> {
+    if let Ok(mut lock) = CACHED_ACCESS_TOKEN.write() {
+        lock.take().map(|c| c.token)
+    } else {
+        None
+    }
+}
+
+fn clear_cached_access_token() {
+    let _ = take_cached_access_token();
+}
+
+#[derive(Serialize, Deserialize, Clone, Zeroize, ZeroizeOnDrop)]
 pub struct StoredGoogleTokens {
     pub refresh_token: String,
-    #[serde(default)]
+    /// Legacy field kept optional for backward-compatible reads; new writes always omit it
+    /// so short-lived access tokens remain in RAM only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub access_token: Option<String>,
 }
 
+impl fmt::Debug for StoredGoogleTokens {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("StoredGoogleTokens")
+            .field("refresh_token", if self.refresh_token.is_empty() { &"" } else { &"[REDACTED]" })
+            .field("access_token", &self.access_token.as_ref().map(|_| "[REDACTED]"))
+            .finish()
+    }
+}
+
 pub fn save_tokens(tokens: &StoredGoogleTokens) -> Result<(), String> {
-    let json = serde_json::to_string(tokens)
-        .map_err(|e| format!("Failed to serialize Google tokens: {}", e))?;
+    let _guard = GOOGLE_TOKEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let persisted = StoredGoogleTokens {
+        refresh_token: tokens.refresh_token.clone(),
+        access_token: None,
+    };
+    let json = Zeroizing::new(
+        serde_json::to_string(&persisted)
+            .map_err(|e| format!("Failed to serialize Google tokens: {}", e))?,
+    );
     let encrypted = credentials::encrypt_credential(&json)?;
     let path = token_file_path();
     credentials::atomic_write(&path, encrypted.as_bytes())
 }
 
 pub fn read_tokens() -> Result<StoredGoogleTokens, String> {
+    let _guard = GOOGLE_TOKEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = token_file_path();
     if !path.exists() {
         return Err("Not connected to Google Cloud".to_string());
@@ -542,28 +610,54 @@ pub fn read_tokens() -> Result<StoredGoogleTokens, String> {
     credentials::restrict_file_permissions(&path);
     let encrypted = std::fs::read_to_string(&path)
         .map_err(|e| format!("Failed to read Google token file: {}", e))?;
-    let decrypted = credentials::decrypt_credential(&encrypted)?;
-    match serde_json::from_str::<StoredGoogleTokens>(&decrypted) {
-        Ok(toks) => Ok(toks),
-        Err(_) => Ok(StoredGoogleTokens {
+    let decrypted = Zeroizing::new(credentials::decrypt_credential(&encrypted)?);
+    let toks = match serde_json::from_str::<StoredGoogleTokens>(&decrypted) {
+        Ok(toks) => toks,
+        Err(_) => StoredGoogleTokens {
             refresh_token: decrypted.trim().to_string(),
             access_token: None,
-        }),
+        },
+    };
+
+    // Transparently upgrade legacy enc:/aead: format or scrub legacy on-disk access_token
+    if !credentials::is_current_format(&encrypted) || toks.access_token.is_some() {
+        let upgraded = StoredGoogleTokens {
+            refresh_token: toks.refresh_token.clone(),
+            access_token: None,
+        };
+        if let Ok(json) = serde_json::to_string(&upgraded).map(Zeroizing::new) {
+            if let Ok(enc) = credentials::encrypt_credential(&json) {
+                let _ = credentials::atomic_write(&path, enc.as_bytes());
+            }
+        }
     }
+
+    Ok(toks)
 }
 
 pub fn read_refresh_token() -> Result<String, String> {
-    read_tokens().map(|t| t.refresh_token)
+    read_tokens().map(|t| t.refresh_token.clone())
 }
 
 pub fn delete_tokens() {
+    clear_cached_access_token();
+    let _guard = GOOGLE_TOKEN_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = token_file_path();
     if path.exists() {
         let _ = std::fs::remove_file(path);
     }
 }
 
+fn is_invalid_grant_error(status: reqwest::StatusCode, body: &str) -> bool {
+    (status == reqwest::StatusCode::BAD_REQUEST || status == reqwest::StatusCode::UNAUTHORIZED)
+        && body.contains("invalid_grant")
+}
+
 pub async fn refresh_access_token(refresh_token: &str) -> Result<String, String> {
+    if let Some(cached) = get_cached_access_token() {
+        return Ok(cached);
+    }
+
     let mut params = vec![
         ("client_id", GOOGLE_CLIENT_ID),
         ("grant_type", "refresh_token"),
@@ -581,8 +675,21 @@ pub async fn refresh_access_token(refresh_token: &str) -> Result<String, String>
         .map_err(|e| format!("Failed to refresh Google token: {}", e))?;
 
     if !resp.status().is_success() {
+        let status = resp.status();
         let err_body = resp.text().await.unwrap_or_default();
-        return Err(format!("Google token refresh failed: {}", err_body));
+        if is_invalid_grant_error(status, &err_body) {
+            tracing::warn!("Google refresh token permanently revoked (invalid_grant); clearing stale local connection");
+            delete_tokens();
+            SYNC_PENDING.store(false, Ordering::Relaxed);
+            if let Ok(lock) = APP_HANDLE.read() {
+                if let Some(ref handle) = *lock {
+                    use tauri::Emitter;
+                    let _ = handle.emit("cloud-settings-synced", ());
+                }
+            }
+            return Err("Google Cloud session was revoked or expired. Please reconnect your Google account.".to_string());
+        }
+        return Err(format!("Google token refresh failed ({}): {}", status, err_body));
     }
 
     let token_data: GoogleTokenResponse = resp
@@ -590,21 +697,27 @@ pub async fn refresh_access_token(refresh_token: &str) -> Result<String, String>
         .await
         .map_err(|e| format!("Failed to parse Google refresh response: {}", e))?;
 
-    // Persist current active access token alongside refresh token
-    let new_refresh = token_data.refresh_token.unwrap_or_else(|| refresh_token.to_string());
-    let _ = save_tokens(&StoredGoogleTokens {
-        refresh_token: new_refresh,
-        access_token: Some(token_data.access_token.clone()),
-    });
+    // Keep short-lived access token in RAM only; write to disk only if Google rotated refresh_token
+    cache_access_token(&token_data.access_token);
+    if let Some(ref rotated_refresh) = token_data.refresh_token {
+        if !rotated_refresh.is_empty() && rotated_refresh != refresh_token {
+            if let Err(e) = save_tokens(&StoredGoogleTokens {
+                refresh_token: rotated_refresh.clone(),
+                access_token: None,
+            }) {
+                tracing::warn!("Failed to persist rotated Google refresh token: {}", e);
+            }
+        }
+    }
 
     Ok(token_data.access_token)
 }
 
-/// Atomically revokes an ephemeral Google OAuth token (access token or refresh token) with Google servers.
+/// Revokes a Google OAuth token (access token or refresh token) per RFC 7009 §2.1,
+/// transmitting the token strictly in the POST form body (never in URL query parameters).
 async fn revoke_token(token: &str) {
-    let url = format!("{}?token={}", GOOGLE_REVOKE_ENDPOINT, urlencoding::encode(token));
     let params = [("token", token)];
-    let resp = HTTP.post(&url).form(&params).send().await;
+    let resp = HTTP.post(GOOGLE_REVOKE_ENDPOINT).form(&params).send().await;
     match resp {
         Ok(r) if r.status().is_success() => {
             tracing::info!("Google Cloud OAuth token successfully revoked from Google servers");
@@ -1148,10 +1261,11 @@ pub async fn connect_google_account(app: Option<&tauri::AppHandle>) -> Result<Cl
     }
     let (access_token, refresh_token_opt) = start_google_oauth().await?;
 
+    cache_access_token(&access_token);
     if let Some(ref ref_tok) = refresh_token_opt {
         save_tokens(&StoredGoogleTokens {
             refresh_token: ref_tok.clone(),
-            access_token: Some(access_token.clone()),
+            access_token: None,
         })?;
     } else {
         tracing::warn!("Google OAuth did not return a refresh token");
@@ -1211,6 +1325,9 @@ pub async fn sign_out_google_account(app: Option<&tauri::AppHandle>) -> Result<(
 /// Google Account under "Third-party apps & services") and purges all local tokens
 /// (access token and refresh token) from disk.
 pub async fn disconnect_google_account(app: Option<&tauri::AppHandle>) -> Result<(), String> {
+    if let Some(cached_access) = take_cached_access_token() {
+        revoke_token(&cached_access).await;
+    }
     if let Ok(toks) = read_tokens() {
         if let Some(ref access_tok) = toks.access_token {
             revoke_token(access_tok).await;
@@ -1527,5 +1644,37 @@ mod tests {
         // Machine A had 7200s, Machine B had 3600s: restored gets 7200s
         assert_eq!(restored_on_b.lifetime_play_seconds, 7200);
         assert_eq!(restored_on_b.last_active_at, Some("2026-09-23T20:00:00Z".to_string()));
+    }
+
+    #[test]
+    fn test_stored_google_tokens_debug_redacted() {
+        let toks = StoredGoogleTokens {
+            refresh_token: "1//0g_super_secret_google_refresh".to_string(),
+            access_token: Some("ya29.super_secret_google_access".to_string()),
+        };
+        let dbg = format!("{:?}", toks);
+        assert!(!dbg.contains("1//0g_super_secret_google_refresh"));
+        assert!(!dbg.contains("ya29.super_secret_google_access"));
+        assert!(dbg.contains("[REDACTED]"));
+    }
+
+    #[test]
+    fn test_is_invalid_grant_error() {
+        assert!(is_invalid_grant_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":"invalid_grant","error_description":"Token has been expired or revoked."}"#
+        ));
+        assert!(is_invalid_grant_error(
+            reqwest::StatusCode::UNAUTHORIZED,
+            r#"{"error":"invalid_grant"}"#
+        ));
+        assert!(!is_invalid_grant_error(
+            reqwest::StatusCode::INTERNAL_SERVER_ERROR,
+            r#"{"error":"invalid_grant"}"#
+        ));
+        assert!(!is_invalid_grant_error(
+            reqwest::StatusCode::BAD_REQUEST,
+            r#"{"error":"invalid_request"}"#
+        ));
     }
 }

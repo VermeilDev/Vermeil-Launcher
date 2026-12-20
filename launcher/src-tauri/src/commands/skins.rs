@@ -47,8 +47,8 @@ fn active_microsoft_account() -> Result<MinecraftProfile, String> {
     }
 
     if let Ok(Some(creds)) = credentials::get_account_credentials(&active.id) {
-        active.access_token = creds.access_token;
-        active.refresh_token = creds.refresh_token;
+        active.access_token = creds.access_token.clone();
+        active.refresh_token = creds.refresh_token.clone();
     } else if let Ok(dec) = credentials::decrypt_credential(&active.access_token) {
         active.access_token = dec;
         if let Some(ref rt) = active.refresh_token {
@@ -65,8 +65,8 @@ pub async fn get_skin_profile(force: Option<bool>) -> Result<PlayerProfile, Stri
     let account = active_any_account()?;
     if account.is_offline {
         return Ok(PlayerProfile {
-            id: account.id,
-            name: account.name,
+            id: account.id.clone(),
+            name: account.name.clone(),
             skins: vec![],
             capes: vec![],
         });
@@ -216,7 +216,7 @@ pub async fn get_account_skin(account_id: String) -> Result<Option<String>, Stri
         return Ok(None);
     }
     if let Ok(Some(creds)) = credentials::get_account_credentials(&account.id) {
-        account.access_token = creds.access_token;
+        account.access_token = creds.access_token.clone();
     } else if let Ok(dec) = credentials::decrypt_credential(&account.access_token) {
         account.access_token = dec;
     }

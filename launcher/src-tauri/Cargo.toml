@@ -47,6 +47,7 @@ discord-presence = "3"
 lazy_static = "1"
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 aes-gcm = "0.11"
+zeroize = { version = "1.8", features = ["derive"] }
 sysinfo = { version = "0.37", default-features = false, features = ["system"] }
 ammonia = "4"
 flate2 = "1"
@@ -76,3 +77,9 @@ windows-sys = { version = "0.61", features = [
     "Win32_UI_Shell",
     "Win32_System_Com",
 ] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# OS Secret Service (GNOME Keyring / KWallet) backend for storing the random
+# 256-bit vault master key on Linux using pure-Rust crypto (no OpenSSL/libdbus
+# C headers required for AppImage builds). Gracefully falls back on headless setups.
+keyring = { version = "3.6", features = ["sync-secret-service", "crypto-rust"] }

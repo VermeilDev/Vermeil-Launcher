@@ -137,7 +137,7 @@ of this project. Use the same platform conventions as the previous step.
    - node scripts/check-privacy.mjs (0 violations) — detects leaked keys (PEM, OpenSSH),
      tokens (ghp_, GOCSPX-, AIza, Discord, AWS), absolute user paths.
    - Dependency auditing: pnpm audit + cargo audit. Dependabot alert-only mode.
-   - Token hygiene: encrypted on disk (DPAPI / POSIX 0600). Never log credentials.
+   - Token hygiene: encrypted on disk (Windows DPAPI with app entropy / Linux Secret Service keyring with 0600 AES-GCM fallback), zeroized on drop, redacted in Debug output. Never log credentials.
 
 2. "Google Cloud Settings Sync Setup":
    a. GCP Console: Create project → enable Google Drive API.

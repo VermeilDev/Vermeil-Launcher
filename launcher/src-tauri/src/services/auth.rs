@@ -19,8 +19,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sha2::Digest;
 use std::collections::HashMap;
+use std::fmt;
 use std::fs;
 use uuid::Uuid;
+use zeroize::Zeroize;
 
 use crate::util::paths;
 use crate::util::credentials;
@@ -30,7 +32,7 @@ pub const MICROSOFT_CLIENT_ID: &str = "00000000402b5328";
 const AUTH_REPLY_URL: &str = "https://login.live.com/oauth20_desktop.srf";
 const REQUESTED_SCOPE: &str = "service::user.auth.xboxlive.com::MBI_SSL";
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct MinecraftProfile {
     pub id: String,
     pub name: String,
@@ -45,6 +47,30 @@ pub struct MinecraftProfile {
     pub skin_path: Option<String>,
     #[serde(default = "default_true")]
     pub active: bool,
+}
+
+impl fmt::Debug for MinecraftProfile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("MinecraftProfile")
+            .field("id", &self.id)
+            .field("name", &self.name)
+            .field("access_token", if self.access_token.is_empty() { &"" } else { &"[REDACTED]" })
+            .field("refresh_token", &self.refresh_token.as_ref().map(|_| "[REDACTED]"))
+            .field("expires_at", &self.expires_at)
+            .field("is_offline", &self.is_offline)
+            .field("skin_path", &self.skin_path)
+            .field("active", &self.active)
+            .finish()
+    }
+}
+
+impl Drop for MinecraftProfile {
+    fn drop(&mut self) {
+        self.access_token.zeroize();
+        if let Some(ref mut rt) = self.refresh_token {
+            rt.zeroize();
+        }
+    }
 }
 
 /// Sanitized account view exposed across IPC to the frontend.
@@ -343,11 +369,17 @@ fn get_or_create_device_key() -> Result<DeviceKey, String> {
         let public_key = VerifyingKey::from(&signing_key);
         let encoded = public_key.to_encoded_point(false);
 
-        // One-time migration: if stored as plaintext on Windows, encrypt it now
-        if !credentials::is_encrypted(&raw) {
-            if let Ok(enc) = credentials::encrypt_credential(&pem) {
-                let _ = fs::write(&key_path, enc);
-                tracing::info!("Migrated .device_key.pem: encrypted with DPAPI");
+        // One-time migration: upgrade plaintext or legacy enc:/aead: device key to current format atomically
+        if !credentials::is_current_format(&raw) {
+            match credentials::encrypt_credential(&pem) {
+                Ok(enc) => {
+                    if let Err(e) = credentials::atomic_write(&key_path, enc.as_bytes()) {
+                        tracing::warn!("Failed to migrate .device_key.pem encryption: {}", e);
+                    } else {
+                        tracing::info!("Migrated .device_key.pem to current encrypted vault format");
+                    }
+                }
+                Err(e) => tracing::warn!("Failed to re-encrypt .device_key.pem: {}", e),
             }
         }
         credentials::restrict_file_permissions(&key_path);
@@ -359,8 +391,9 @@ fn get_or_create_device_key() -> Result<DeviceKey, String> {
             Uuid::parse_str(s.trim()).unwrap_or_else(|_| Uuid::new_v4())
         } else {
             let id = Uuid::new_v4();
-            let _ = fs::write(&id_path, id.to_string());
-            credentials::restrict_file_permissions(&id_path);
+            if let Err(e) = credentials::atomic_write(&id_path, id.to_string().as_bytes()) {
+                tracing::warn!("Failed to persist .device_id: {}", e);
+            }
             id
         };
 
@@ -376,16 +409,17 @@ fn get_or_create_device_key() -> Result<DeviceKey, String> {
         let public_key = VerifyingKey::from(&signing_key);
         let encoded = public_key.to_encoded_point(false);
 
-        // Save key
+        // Save key atomically
         let _ = fs::create_dir_all(paths::data_dir());
         let pem = signing_key.to_pkcs8_pem(LineEnding::LF)
             .map_err(|e| format!("Serialize key: {}", e))?;
         let stored = credentials::encrypt_credential(&pem)
             .map_err(|e| format!("Failed to securely encrypt device authentication key: {}", e))?;
-        fs::write(&key_path, stored.as_bytes()).map_err(|e| format!("Write key: {}", e))?;
-        let _ = fs::write(&id_path, id.to_string());
-        credentials::restrict_file_permissions(&key_path);
-        credentials::restrict_file_permissions(&id_path);
+        credentials::atomic_write(&key_path, stored.as_bytes())
+            .map_err(|e| format!("Write key: {}", e))?;
+        if let Err(e) = credentials::atomic_write(&id_path, id.to_string().as_bytes()) {
+            tracing::warn!("Failed to write .device_id: {}", e);
+        }
 
         Ok(DeviceKey {
             id,
