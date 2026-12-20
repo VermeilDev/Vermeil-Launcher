@@ -19,7 +19,7 @@ import {
 } from "../ipc/commands";
 import { formatDate, formatDownloads, formatSize, formatVersionRange } from "../lib/format";
 import { resolveAssetUrl } from "../lib/assets";
-import { showToast, trackDownload, completeDownload, failDownload } from "../App";
+import { showToast, trackDownload, completeDownload, failDownload, currentThemeLogo } from "../App";
 import { isFavorite, toggleFavoriteItem } from "../services/favorites";
 import TactileSwitch from "./TactileSwitch";
 import {
@@ -602,7 +602,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
         <Show when={isCompanion()}>
           <div class="mod-insp-header">
             <div class="mod-insp-ico mod-insp-ico--companion">
-              <img src="/logo.png" alt="" draggable={false} />
+              <img src={currentThemeLogo()} alt="" draggable={false} />
             </div>
             <div class="mod-insp-titles">
               <div class="mod-insp-title">Vermeil Companion Mod</div>
@@ -655,7 +655,7 @@ const ModInspector: Component<ModInspectorProps> = (props) => {
               <div class="mod-insp-specs">
                 <div class="mod-insp-kv">
                   <span>Active build</span>
-                  <span>{props.companionVersion ? `v${props.companionVersion}` : "Managed"}</span>
+                  <span>{(activeCompBuild()?.version || props.companionVersion) ? `v${activeCompBuild()?.version || props.companionVersion}` : "Managed"}</span>
                 </div>
                 <Show when={compHasUpdate() && latestCompBuild()}>
                   {(latest) => (

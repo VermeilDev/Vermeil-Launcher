@@ -232,18 +232,43 @@ fn is_managed_disabled(name: &str) -> bool {
     name.starts_with(JAR_PREFIX) && name.contains('+') && name.ends_with(".jar.disabled")
 }
 
-/// Query the companion mod version for an instance.
-/// Checks the instance's `mods/` directory for any managed jar (active or disabled).
-/// Returns `None` if the companion mod is not installed on disk for this instance.
-pub fn get_companion_version(instance_id: &str, _game_version: &str, _loader: &str) -> Option<String> {
+/// Query the companion mod version for an instance directly from its `mods/` directory.
+/// Deterministic priority: active jar matching loader -> any active jar -> disabled jar,
+/// breaking ties by highest semantic version so filesystem order never picks a stale jar.
+/// Returns `None` if no managed companion jar exists on disk for this instance.
+pub fn get_companion_version(instance_id: &str, _game_version: &str, loader: &str) -> Option<String> {
     let mods = mods_dir(instance_id);
     let names = read_dir_names(&mods);
-    for name in &names {
-        if let Some((_prefix, version, _mc)) = parse_managed_filename(name) {
-            return Some(version.to_string());
+    select_companion_version(&names, loader)
+}
+
+fn select_companion_version(names: &[String], loader: &str) -> Option<String> {
+    let mut best: Option<(u8, String)> = None;
+    for name in names {
+        let Some((prefix, version, _mc)) = parse_managed_filename(name) else {
+            continue;
+        };
+        let active = is_managed_active(name);
+        let matches_loader = loader_matches(prefix, loader);
+        let rank: u8 = match (active, matches_loader) {
+            (true, true) => 3,
+            (true, false) => 2,
+            (false, true) => 1,
+            (false, false) => 0,
+        };
+        let replace = match &best {
+            None => true,
+            Some((best_rank, best_ver)) => {
+                rank > *best_rank
+                    || (rank == *best_rank
+                        && version_compare(version, best_ver) == std::cmp::Ordering::Greater)
+            }
+        };
+        if replace {
+            best = Some((rank, version.to_string()));
         }
     }
-    None
+    best.map(|(_, v)| v)
 }
 
 /// Result of `ensure_installed`. Surfaced as a launch-time event so the user
@@ -1024,5 +1049,25 @@ mod tests {
         let best = find_latest_matching_entry(&catalog, "1.21.11", "neoforge")
             .expect("should find matching entry");
         assert_eq!(best.file, "vermeil-neoforge-0.3.2+mc1.21.11.jar");
+    }
+
+    #[test]
+    fn test_select_companion_version_prefers_active_loader_and_highest() {
+        let names = vec![
+            "vermeil-fabric-0.4.0+mc26.3.jar.disabled".to_string(),
+            "vermeil-fabric-0.4.1+mc26.3.jar".to_string(),
+            "vermeil-fabric-0.5.0+mc26.3.jar".to_string(),
+            "vermeil-neoforge-0.9.0+mc26.3.jar".to_string(),
+        ];
+        assert_eq!(select_companion_version(&names, "fabric").as_deref(), Some("0.5.0"));
+        assert_eq!(select_companion_version(&names, "quilt").as_deref(), Some("0.5.0"));
+        assert_eq!(select_companion_version(&names, "neoforge").as_deref(), Some("0.9.0"));
+
+        let disabled_only = vec![
+            "vermeil-fabric-0.4.0+mc26.3.jar.disabled".to_string(),
+            "vermeil-fabric-0.5.0+mc26.3.jar.disabled".to_string(),
+        ];
+        assert_eq!(select_companion_version(&disabled_only, "fabric").as_deref(), Some("0.5.0"));
+        assert_eq!(select_companion_version(&[], "fabric"), None);
     }
 }

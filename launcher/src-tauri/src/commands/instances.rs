@@ -30,13 +30,11 @@ pub async fn list_instances() -> Result<Vec<InstanceListItem>, String> {
                 &instance.loader.loader_type,
                 &instance.game_version,
             );
-            if instance.companion_version.is_none() {
-                instance.companion_version = crate::services::companion_mod::get_companion_version(
-                    &instance.id,
-                    &instance.game_version,
-                    instance.loader.loader_type.as_str(),
-                );
-            }
+            instance.companion_version = crate::services::companion_mod::get_companion_version(
+                &instance.id,
+                &instance.game_version,
+                instance.loader.loader_type.as_str(),
+            );
             InstanceListItem {
                 ingame_cape_supported: supported,
                 instance: InstanceSummary::from_instance(instance),
@@ -60,13 +58,11 @@ pub async fn get_instance(id: String) -> Result<Instance, String> {
     let mut instance = instance_service::get_by_id(&id)
         .await
         .map_err(|e| e.to_string())?;
-    if instance.companion_version.is_none() {
-        instance.companion_version = crate::services::companion_mod::get_companion_version(
-            &instance.id,
-            &instance.game_version,
-            instance.loader.loader_type.as_str(),
-        );
-    }
+    instance.companion_version = crate::services::companion_mod::get_companion_version(
+        &instance.id,
+        &instance.game_version,
+        instance.loader.loader_type.as_str(),
+    );
     Ok(instance)
 }
 

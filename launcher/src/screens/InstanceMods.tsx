@@ -3,7 +3,7 @@
 
 import { Component, createSignal, createEffect, createMemo, createResource, untrack, on, For, Show, onMount, onCleanup } from "solid-js";
 import { open as openDialog } from "@tauri-apps/plugin-dialog";
-import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, trackDownload, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId, runningInstanceId } from "../App";
+import { setActiveScreen, instances, activeInstanceId, setActiveInstanceId, refetchInstances, refreshPinnedInstanceIds, pinnedInstanceIds, togglePinInstance, initialInstanceTab, setInitialInstanceTab, gameRunning, setGameRunning, clearGameLogs, trackDownload, completeDownload, failDownload, startBulkBatch, endBulkBatch, showToast, gameLogsFor, setDockHidden, setDockPagination, logsPoppedOut, ensureAccountOrPrompt, downloads, launchingInstanceId, setLaunchingInstanceId, runningInstanceId, currentThemeLogo } from "../App";
 import { reportDependencyIssues, DependencyIssue } from "../components/DependencyIssuesModal";
 import { contentVersion } from "../lib/contentVersion";
 import { loaderLabel, loaderBadgeClass, loaderBannerColor } from "../lib/loader";
@@ -669,12 +669,21 @@ const InstanceMods: Component = () => {
   };
 
   const activeCompanionBuild = createMemo(() => companionBuilds().find((b) => b.is_active) ?? null);
+  const effectiveCompanionVersion = createMemo<string | null>(() => {
+    const inst = instance();
+    return (
+      activeCompanionBuild()?.version ||
+      (instanceDetail() as any)?.companion_version ||
+      inst?.companion_version ||
+      null
+    );
+  });
   const companionUpdate = createMemo<CompanionBuild | null>(() => {
     const inst = instance();
     if (!inst || !(inst as any).ingame_cape_supported) return null;
     const latest = companionBuilds()[0];
     if (!latest || latest.is_active) return null;
-    const cur = activeCompanionBuild()?.version || inst.companion_version || (instanceDetail() as any)?.companion_version;
+    const cur = effectiveCompanionVersion();
     if (!cur) return latest;
     return compareDottedVersions(latest.version, cur) > 0 ? latest : null;
   });
@@ -1193,8 +1202,16 @@ const InstanceMods: Component = () => {
   const [gcTick, setGcTick] = createSignal(0);
   onMount(() => {
     const onGcChange = () => setGcTick((t) => t + 1);
+    const onCompanionChanged = () => {
+      void refetchDetail();
+      void refreshCompanionBuilds(false);
+    };
     window.addEventListener("vermeil-gc-preset-changed", onGcChange);
-    onCleanup(() => window.removeEventListener("vermeil-gc-preset-changed", onGcChange));
+    window.addEventListener("vermeil-companion-changed", onCompanionChanged);
+    onCleanup(() => {
+      window.removeEventListener("vermeil-gc-preset-changed", onGcChange);
+      window.removeEventListener("vermeil-companion-changed", onCompanionChanged);
+    });
   });
   let gutterRef: HTMLDivElement | undefined;
 
@@ -2481,7 +2498,7 @@ const InstanceMods: Component = () => {
           </Show>
           <Show when={instance()?.ingame_cape_supported}>
             <span class="inst-rail-meta-ico inst-rail-meta-ico--companion tip-below" data-tip="Companion mod">
-              <img src="/logo.png" alt="Vermeil" draggable={false} />
+              <img src={currentThemeLogo()} alt="Vermeil" draggable={false} />
             </span>
           </Show>
         </div>
@@ -3443,7 +3460,7 @@ const InstanceMods: Component = () => {
                 }}
               >
                 <div class="inst-ledger-ico inst-ledger-ico--companion">
-                  <img src="/logo.png" alt="" draggable={false} />
+                  <img src={currentThemeLogo()} alt="" draggable={false} />
                 </div>
                 <div class="inst-ledger-main">
                   <div class="inst-ledger-top">
@@ -3474,7 +3491,7 @@ const InstanceMods: Component = () => {
                   </div>
                   <div class="inst-ledger-desc">Vermeil's custom in-game features on supported versions. Auto-installed and managed by the launcher.</div>
                 </div>
-                <Show when={instance()?.companion_version || (instanceDetail() as any)?.companion_version}>
+                <Show when={effectiveCompanionVersion()}>
                   {(v) => <span class="inst-ledger-meta">{v()}</span>}
                 </Show>
                 <div class="inst-ledger-acts">
@@ -4101,7 +4118,7 @@ const InstanceMods: Component = () => {
             instanceId={instance()?.id ?? ""}
             loader={instance()?.loader?.type ?? ""}
             gameVersion={instance()?.game_version ?? ""}
-            companionVersion={instance()?.companion_version || (instanceDetail() as any)?.companion_version}
+            companionVersion={effectiveCompanionVersion()}
             companionEnabled={instance()?.companion_enabled}
             companionBuilds={companionBuilds()}
             openVersionsTrigger={versionsTrigger()}

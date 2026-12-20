@@ -1015,6 +1015,9 @@ const App: Component = () => {
           type: "error",
           autoCloseMs: 8000,
         });
+      } else {
+        refetchInstances();
+        window.dispatchEvent(new CustomEvent("vermeil-companion-changed"));
       }
     });
 
