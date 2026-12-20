@@ -23,6 +23,7 @@ import {
   runningInstanceId,
   clearGameLogs,
   setGameLaunched,
+  currentThemeLogo,
   showToast,
 } from "../App";
 import {
@@ -454,7 +455,7 @@ const Library: Component = () => {
             </Show>
             <Show when={hasCompanion}>
               <span class="badge badge--companion tip-below" data-tip="Companion mod">
-                <img src="/logo.png" alt="Vermeil" draggable={false} />
+                <img src={currentThemeLogo()} alt="Vermeil" draggable={false} />
               </span>
             </Show>
             <span class={`badge badge--loader ${loaderBadgeClass(loader)}`}>
