@@ -167,6 +167,29 @@ impl JavaDistribution {
             JavaDistribution::Corretto => "Amazon",
         }
     }
+
+    /// Ordered fallback chain starting with `self` followed by the remaining
+    /// managed distributions, so an upstream provider outage (e.g. HTTP 403/5xx)
+    /// transparently falls back instead of failing instance preparation.
+    pub fn fallback_order(self) -> [JavaDistribution; 3] {
+        match self {
+            JavaDistribution::Adoptium => [
+                JavaDistribution::Adoptium,
+                JavaDistribution::Zulu,
+                JavaDistribution::Corretto,
+            ],
+            JavaDistribution::Zulu => [
+                JavaDistribution::Zulu,
+                JavaDistribution::Corretto,
+                JavaDistribution::Adoptium,
+            ],
+            JavaDistribution::Corretto => [
+                JavaDistribution::Corretto,
+                JavaDistribution::Zulu,
+                JavaDistribution::Adoptium,
+            ],
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -862,7 +885,11 @@ async fn extract_and_publish_archive(
 
 /// Unpack and publish a downloaded Java archive into the vendor directory
 /// `<data>/java/<vendor>/jdk-<major>/` safely using atomic staging and single-flight synchronization.
-pub async fn install_from_archive(major: u8, archive_path: &Path) -> Result<PathBuf, String> {
+pub async fn install_from_archive(
+    major: u8,
+    archive_path: &Path,
+    distro_override: Option<JavaDistribution>,
+) -> Result<PathBuf, String> {
     if let Some(exe) = find_managed_java(major) {
         let _ = std::fs::remove_file(archive_path);
         return Ok(exe);
@@ -875,12 +902,85 @@ pub async fn install_from_archive(major: u8, archive_path: &Path) -> Result<Path
         return Ok(exe);
     }
 
-    let distro = match crate::services::settings_service::load().await {
-        Ok(s) => JavaDistribution::from_str_loose(&s.java_runtime),
-        Err(_) => JavaDistribution::Adoptium,
+    let distro = match distro_override {
+        Some(d) => d,
+        None => match crate::services::settings_service::load().await {
+            Ok(s) => JavaDistribution::from_str_loose(&s.java_runtime),
+            Err(_) => JavaDistribution::Adoptium,
+        },
     };
 
     extract_and_publish_archive(major, archive_path, distro).await
+}
+
+/// Resolve a reachable download URL for `major`, trying `preferred` first and
+/// falling back across the other managed distributions if a provider is offline
+/// or returns a non-success HTTP status (such as 403/5xx during an outage).
+pub async fn resolve_reachable_download(
+    preferred: JavaDistribution,
+    major: u8,
+) -> Result<(JavaDistribution, String), String> {
+    let mut last_err = String::new();
+
+    for candidate in preferred.fallback_order() {
+        let url = match resolve_download_url(candidate, major).await {
+            Ok(u) => u,
+            Err(e) => {
+                tracing::warn!(
+                    "Failed to resolve {} URL for Java {}: {}; trying fallback",
+                    candidate.display_name(),
+                    major,
+                    e
+                );
+                last_err = e;
+                continue;
+            }
+        };
+
+        // Bounded 4s HEAD probe so an offline mirror (e.g. HTTP 403 maintenance page)
+        // is detected before batch downloads start, rather than failing the whole install.
+        match crate::util::http::HTTP
+            .head(&url)
+            .timeout(std::time::Duration::from_secs(4))
+            .send()
+            .await
+        {
+            Ok(resp)
+                if resp.status().is_success()
+                    || resp.status() == reqwest::StatusCode::METHOD_NOT_ALLOWED =>
+            {
+                if candidate != preferred {
+                    tracing::info!(
+                        "Java {} provider {} unavailable; falling back to {}",
+                        major,
+                        preferred.display_name(),
+                        candidate.display_name()
+                    );
+                }
+                return Ok((candidate, url));
+            }
+            Ok(resp) => {
+                let msg = format!(
+                    "{} returned HTTP {} for Java {}",
+                    candidate.display_name(),
+                    resp.status(),
+                    major
+                );
+                tracing::warn!("{}; trying next Java provider", msg);
+                last_err = msg;
+            }
+            Err(e) => {
+                let msg = format!("Probe to {} failed: {}", candidate.display_name(), e);
+                tracing::warn!("{}; trying next Java provider", msg);
+                last_err = msg;
+            }
+        }
+    }
+
+    Err(format!(
+        "All Java {} providers failed. Last error: {}",
+        major, last_err
+    ))
 }
 
 /// Resolve the download URL for a given Java distribution and major version.
@@ -1080,22 +1180,35 @@ pub async fn force_install_distro(
     let java_dir = paths::java_dir();
     std::fs::create_dir_all(&java_dir).map_err(|e| format!("Create java dir: {}", e))?;
 
-    let bytes = match fetch_java_bytes(app, distro, major).await {
-        Ok(b) => b,
-        Err(e) if distro != JavaDistribution::Adoptium => {
-            if crate::services::download::is_cancelled() {
-                return Err(e);
+    let mut fetched: Option<(JavaDistribution, Vec<u8>)> = None;
+    let mut last_err = String::new();
+    for candidate in distro.fallback_order() {
+        match fetch_java_bytes(app, candidate, major).await {
+            Ok(b) => {
+                fetched = Some((candidate, b));
+                break;
             }
-            tracing::warn!(
-                "Failed to download Java {} from {}: {}. Falling back to Adoptium",
-                major,
-                distro.display_name(),
-                e
-            );
-            fetch_java_bytes(app, JavaDistribution::Adoptium, major).await?
+            Err(e) => {
+                if crate::services::download::is_cancelled() {
+                    return Err(e);
+                }
+                tracing::warn!(
+                    "Failed to download Java {} from {}: {}. Trying next provider",
+                    major,
+                    candidate.display_name(),
+                    e
+                );
+                last_err = e;
+            }
         }
-        Err(e) => return Err(e),
-    };
+    }
+
+    let (actual_distro, bytes) = fetched.ok_or_else(|| {
+        format!(
+            "Failed to download Java {} from all providers. Last error: {}",
+            major, last_err
+        )
+    })?;
 
     crate::services::download::cancel_check()?;
 
@@ -1118,7 +1231,7 @@ pub async fn force_install_distro(
 
     crate::services::download::cancel_check()?;
 
-    let res = extract_and_publish_archive(major, &staging_archive, distro).await;
+    let res = extract_and_publish_archive(major, &staging_archive, actual_distro).await;
 
     if res.is_err() {
         let _ = std::fs::remove_file(&staging_archive);
@@ -1189,6 +1302,31 @@ mod tests {
         assert_eq!(JavaDistribution::Adoptium.dir_name(), "adoptium");
         assert_eq!(JavaDistribution::Zulu.dir_name(), "zulu");
         assert_eq!(JavaDistribution::Corretto.dir_name(), "amazon");
+
+        assert_eq!(
+            JavaDistribution::Adoptium.fallback_order(),
+            [
+                JavaDistribution::Adoptium,
+                JavaDistribution::Zulu,
+                JavaDistribution::Corretto,
+            ]
+        );
+        assert_eq!(
+            JavaDistribution::Zulu.fallback_order(),
+            [
+                JavaDistribution::Zulu,
+                JavaDistribution::Corretto,
+                JavaDistribution::Adoptium,
+            ]
+        );
+        assert_eq!(
+            JavaDistribution::Corretto.fallback_order(),
+            [
+                JavaDistribution::Corretto,
+                JavaDistribution::Zulu,
+                JavaDistribution::Adoptium,
+            ]
+        );
     }
 
     #[test]

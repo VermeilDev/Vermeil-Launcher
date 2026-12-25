@@ -182,34 +182,19 @@ pub async fn prepare_with_extras(
 
     // 5. Java runtime (as a download task — if not cached)
     let java_archive_path = java_dir.join(format!("jdk-{}{}", java_version, crate::util::platform::java_archive_ext()));
+    let mut resolved_java_distro = None;
     if !java_cached {
         let distro = crate::services::java::JavaDistribution::from_str_loose(&settings.java_runtime);
-        let java_url = match crate::services::java::resolve_download_url(distro, java_version).await {
-            Ok(u) => u,
-            Err(e) => {
-                tracing::warn!(
-                    "Failed to resolve {} URL for Java {}: {}. Falling back to Adoptium",
-                    distro.display_name(),
-                    java_version,
-                    e
-                );
-                crate::services::java::resolve_download_url(
-                    crate::services::java::JavaDistribution::Adoptium,
-                    java_version,
-                )
-                .await
-                .unwrap_or_default()
-            }
-        };
+        let (actual_distro, java_url) =
+            crate::services::java::resolve_reachable_download(distro, java_version).await?;
+        resolved_java_distro = Some(actual_distro);
 
-        if !java_url.is_empty() {
-            all_tasks.push(DownloadTask {
-                url: java_url,
-                dest: java_archive_path.clone(),
-                expected_sha1: None,
-                expected_size: None,
-            });
-        }
+        all_tasks.push(DownloadTask {
+            url: java_url,
+            dest: java_archive_path.clone(),
+            expected_sha1: None,
+            expected_size: None,
+        });
     }
 
     // 6. Extra tasks (modpack mods, CurseForge mods, etc.) — added LAST so they
@@ -278,7 +263,12 @@ pub async fn prepare_with_extras(
     // Extract Java archive if we just downloaded it
     if !java_cached && java_archive_path.exists() {
         emit("game", &instance_name, "Extracting Java", 0.97, false);
-        crate::services::java::install_from_archive(java_version, &java_archive_path).await?;
+        crate::services::java::install_from_archive(
+            java_version,
+            &java_archive_path,
+            resolved_java_distro,
+        )
+        .await?;
     }
 
     // Extract natives
