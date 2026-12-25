@@ -874,10 +874,6 @@ pub async fn sync_crafty_skin_history(
     let url = format!("https://api.crafty.gg/api/v2/players/{}", account.id);
     let resp = HTTP
         .get(&url)
-        .header(
-            "User-Agent",
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-        )
         .send()
         .await
         .map_err(|e| format!("Failed to reach Crafty.gg: {}", e))?;
@@ -907,10 +903,6 @@ pub async fn sync_crafty_skin_history(
         let skins_url = format!("https://api.crafty.gg/api/v2/players/{}/skins", crafty_id);
         if let Ok(skins_resp) = HTTP
             .get(&skins_url)
-            .header(
-                "User-Agent",
-                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-            )
             .send()
             .await
         {
@@ -925,10 +917,6 @@ pub async fn sync_crafty_skin_history(
                         let page_url = format!("{}?page={}", skins_url, page);
                         if let Ok(page_resp) = HTTP
                             .get(&page_url)
-                            .header(
-                                "User-Agent",
-                                "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36",
-                            )
                             .send()
                             .await
                         {
