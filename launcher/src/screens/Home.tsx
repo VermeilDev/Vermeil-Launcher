@@ -749,6 +749,7 @@ const Home: Component = () => {
             <div class="hero-spotlight">
               <Show
                 when={activeHero()}
+                keyed
                 fallback={
                   <>
                     <div class="hero-eyebrow">
@@ -780,8 +781,7 @@ const Home: Component = () => {
                   </>
                 }
               >
-                {(heroAccessor) => {
-                  const hero = heroAccessor();
+                {(hero) => {
                   if (hero.kind === "instance") {
                     const inst = hero.instance;
                     const loaderKey = inst.loader.type || "vanilla";
