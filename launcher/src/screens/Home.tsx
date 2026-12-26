@@ -28,20 +28,22 @@ import {
   getSettings,
   getQuickServers,
   saveQuickServer,
-  removeQuickServer,
   pingServer,
+  InstanceSummary,
   QuickServerEntry,
   ServerPingInfo,
 } from "../ipc/commands";
+import { resolveAssetUrl } from "../lib/assets";
 import { loaderBadgeClass, loaderLabel } from "../lib/loader";
 import { formatPlaytime } from "../lib/format";
 import {
   IconPlay,
   IconGlobe,
+  IconGrid,
+  IconLayers,
   IconPlus,
   IconExternalLink,
   IconServer,
-  IconSettings,
   IconSliders,
   IconChevronUp,
   IconChevronDown,
@@ -119,14 +121,14 @@ export interface RecentWorldEntry {
 
 // Persist switcher selection, quick servers, and live pings across navigation remounts.
 const [dispatchMode, setDispatchMode] = createSignal<"dual" | "worlds" | "servers">("dual");
-const [selectedHeroKey, setSelectedHeroKey] = createSignal<string | null>(null);
+export const [selectedHeroKey, setSelectedHeroKey] = createSignal<string | null>(null);
 export const [quickServers, setQuickServers] = createSignal<QuickServerEntry[]>([]);
 export const [serverPings, setServerPings] = createSignal<Record<string, ServerPingInfo>>({});
 let quickServersLoaded = false;
 let cachedRecentWorlds: RecentWorldEntry[] = [];
 
 /** Ping a server in the background, updating live metrics only if still present in deck. */
-function refreshServerPing(address: string) {
+export function refreshServerPing(address: string) {
   pingServer(address)
     .then((info) => {
       if (quickServers().some((s) => s.address === address)) {
@@ -167,12 +169,10 @@ export function cleanMotd(text?: string | null): string {
 
 type HeroEntry =
   | { kind: "world"; key: string; world: RecentWorldEntry }
-  | { kind: "server"; key: string; server: QuickServerEntry };
+  | { kind: "server"; key: string; server: QuickServerEntry }
+  | { kind: "instance"; key: string; instance: InstanceSummary };
 
 const Home: Component = () => {
-  const [newServerAddress, setNewServerAddress] = createSignal("");
-  const [addServerOpen, setAddServerOpen] = createSignal(false);
-
   const [news] = createResource(getJavaNews);
   const [newsFilter, setNewsFilter] = createSignal<"all" | "releases" | "snapshots" | "articles">("all");
   const [newsPage, setNewsPage] = createSignal(1);
@@ -636,82 +636,6 @@ const Home: Component = () => {
     );
   };
 
-  const handleAddServer = async () => {
-    const addr = newServerAddress().trim();
-    if (!addr) return;
-    if (quickServers().length >= 6) {
-      showToast({
-        title: "Server Limit Reached",
-        message: "You can have up to 6 servers in your Quick Join deck. Remove one to add another.",
-        type: "warning",
-      });
-      return;
-    }
-    const isSafe = addr.length <= 253 && /^[a-zA-Z0-9.-]+(:[0-9]{1,5})?$/.test(addr);
-    if (!isSafe) {
-      showToast({
-        title: "Invalid Server Address",
-        message: "Please enter a valid hostname or IP address (e.g. play.cubecraft.net).",
-        type: "warning",
-      });
-      return;
-    }
-
-    const newEntry: QuickServerEntry = {
-      name: addr,
-      address: addr,
-      linked_instance_id: null,
-    };
-
-    try {
-      const updated = await saveQuickServer(newEntry);
-      setQuickServers(updated);
-      setNewServerAddress("");
-      setSelectedHeroKey(`s:${addr}`);
-      setAddServerOpen(false);
-      showToast({
-        title: "Server Added",
-        message: `Added ${addr} to your Quick Join deck.`,
-        type: "success",
-      });
-      refreshServerPing(addr);
-    } catch (err) {
-      console.error("Failed to save quick server:", err);
-      showToast({
-        title: "Failed to Add Server",
-        message: String(err),
-        type: "error",
-      });
-    }
-  };
-
-  const handleRemoveServer = async (address: string) => {
-    try {
-      const updated = await removeQuickServer(address);
-      setQuickServers(updated);
-      setServerPings((prev) => {
-        const next = { ...prev };
-        delete next[address];
-        return next;
-      });
-      if (selectedHeroKey() === `s:${address}`) {
-        setSelectedHeroKey(null);
-      }
-      showToast({
-        title: "Server Removed",
-        message: `Removed ${address} from Quick Join deck.`,
-        type: "info",
-      });
-    } catch (err) {
-      console.error("Failed to remove server:", err);
-      showToast({
-        title: "Failed to Remove Server",
-        message: String(err),
-        type: "error",
-      });
-    }
-  };
-
   const headerSummary = createMemo(() => {
     const list = instances() ?? [];
     const sett = settings();
@@ -728,6 +652,10 @@ const Home: Component = () => {
     };
   });
 
+  const showingInstancesFallback = createMemo(
+    () => (recentWorlds() ?? []).length === 0 && (instances() ?? []).length > 0
+  );
+
   const allHeroItems = createMemo<HeroEntry[]>(() => {
     const worlds: HeroEntry[] = (recentWorlds() ?? []).map((world) => ({
       kind: "world",
@@ -739,12 +667,22 @@ const Home: Component = () => {
       key: `s:${server.address}`,
       server,
     }));
+    if (worlds.length === 0) {
+      const insts: HeroEntry[] = (instances() ?? []).slice(0, 6).map((instance) => ({
+        kind: "instance",
+        key: `i:${instance.id}`,
+        instance,
+      }));
+      return [...servers, ...insts];
+    }
     return [...worlds, ...servers];
   });
 
   const filteredHeroItems = createMemo<HeroEntry[]>(() => {
     const mode = dispatchMode();
-    if (mode === "worlds") return allHeroItems().filter((i) => i.kind === "world");
+    if (mode === "worlds") {
+      return allHeroItems().filter((i) => i.kind === "world" || i.kind === "instance");
+    }
     if (mode === "servers") return allHeroItems().filter((i) => i.kind === "server");
     return allHeroItems();
   });
@@ -784,6 +722,8 @@ const Home: Component = () => {
     if (entry.kind === "world") {
       const w = entry.world;
       handlePlayWorld(w.instanceId, w.worldFolder, w.worldName, w.gameVersion);
+    } else if (entry.kind === "instance") {
+      handlePlayWorld(entry.instance.id);
     } else {
       handleJoinServer(entry.server);
     }
@@ -830,10 +770,11 @@ const Home: Component = () => {
                       </button>
                       <button
                         type="button"
-                        class="btn"
+                        class="btn btn--hero-secondary"
                         onClick={() => setActiveScreen("library")}
                       >
-                        Open Library
+                        <IconGrid />
+                        <span>Open Library</span>
                       </button>
                     </div>
                   </>
@@ -841,6 +782,61 @@ const Home: Component = () => {
               >
                 {(heroAccessor) => {
                   const hero = heroAccessor();
+                  if (hero.kind === "instance") {
+                    const inst = hero.instance;
+                    const loaderKey = inst.loader.type || "vanilla";
+                    return (
+                      <>
+                        <div class="hero-eyebrow">
+                          <span class="hero-eyebrow-dot" />
+                          <span>
+                            Ready to Launch
+                            {relativePlayed(inst.last_played) ? ` · ${relativePlayed(inst.last_played)}` : " · Installed Instance"}
+                          </span>
+                        </div>
+                        <h1 class="hero-title">{inst.name}</h1>
+                        <div class="hero-meta-line">
+                          <span class={`badge badge--loader ${loaderBadgeClass(loaderKey)}`}>
+                            {loaderLabel(loaderKey)} {inst.game_version}
+                          </span>
+                          <span>
+                            {inst.mod_count} {inst.mod_count === 1 ? "Mod" : "Mods"}
+                          </span>
+                          <span class="hero-meta-sep">·</span>
+                          <span>
+                            {inst.total_play_seconds > 0
+                              ? `${formatPlaytime(inst.total_play_seconds)} played`
+                              : "No worlds saved yet"}
+                          </span>
+                        </div>
+                        <div class="hero-actions">
+                          <button
+                            type="button"
+                            class="btn btn--primary btn--hero"
+                            disabled={isHeroLaunching()}
+                            onClick={() => launchHeroEntry(hero)}
+                          >
+                            <IconPlay />
+                            <span>{isHeroLaunching() ? "Launching..." : "Play Instance"}</span>
+                          </button>
+                          <button
+                            type="button"
+                            class="btn btn--hero-icon tip-below"
+                            data-tip="Open Instance"
+                            aria-label="Open Instance"
+                            onClick={() => {
+                              setActiveInstanceId(inst.id);
+                              setInitialInstanceTab("content");
+                              setActiveScreen("mods");
+                            }}
+                          >
+                            <IconSliders />
+                          </button>
+                        </div>
+                      </>
+                    );
+                  }
+
                   if (hero.kind === "world") {
                     const w = hero.world;
                     return (
@@ -893,6 +889,10 @@ const Home: Component = () => {
 
                   const srv = hero.server;
                   const ping = () => serverPings()[srv.address];
+                  const linkedInst = () =>
+                    (instances() ?? []).find((i) => i.id === srv.linked_instance_id) ?? null;
+                  const sameNameAndIp = () =>
+                    srv.name.trim().toLowerCase() === srv.address.trim().toLowerCase();
                   const versionLabel = () =>
                     formatServerVersion(
                       ping()?.version_name || srv.last_ping_version,
@@ -921,7 +921,19 @@ const Home: Component = () => {
                         <Show when={versionLabel()}>
                           {(ver) => <span class="hero-tag">MC {ver()}</span>}
                         </Show>
-                        <span>{srv.address}</span>
+                        <Show when={!sameNameAndIp()}>
+                          <span>{srv.address}</span>
+                        </Show>
+                        <button
+                          type="button"
+                          class="hero-tag hero-tag--route"
+                          onClick={() => openServerRoutingModal({ focusAddress: srv.address })}
+                        >
+                          <IconLayers />
+                          <span>
+                            {linkedInst() ? `via ${linkedInst()!.name}` : "Ask instance on join"}
+                          </span>
+                        </button>
                       </div>
                       <div class="hero-actions">
                         <button
@@ -935,18 +947,12 @@ const Home: Component = () => {
                         </button>
                         <button
                           type="button"
-                          class="btn"
-                          onClick={() => openServerRoutingModal()}
+                          class="btn btn--hero-icon tip-below"
+                          data-tip="Server Settings"
+                          aria-label="Server Settings"
+                          onClick={() => openServerRoutingModal({ focusAddress: srv.address })}
                         >
-                          <IconSettings />
-                          <span>Routing</span>
-                        </button>
-                        <button
-                          type="button"
-                          class="btn btn--subtle"
-                          onClick={() => handleRemoveServer(srv.address)}
-                        >
-                          Remove
+                          <IconSliders />
                         </button>
                       </div>
                     </>
@@ -1040,7 +1046,9 @@ const Home: Component = () => {
                   class={`seg-btn ${dispatchMode() === "worlds" ? "active" : ""}`}
                   onClick={() => setDispatchMode("worlds")}
                 >
-                  Worlds ({(recentWorlds() ?? []).length})
+                  {showingInstancesFallback()
+                    ? `Instances (${(instances() ?? []).length})`
+                    : `Worlds (${(recentWorlds() ?? []).length})`}
                 </button>
                 <button
                   type="button"
@@ -1082,139 +1090,33 @@ const Home: Component = () => {
                 </Show>
                 <button
                   type="button"
-                  class="btn btn--sm btn--icon tip-below tip-right"
-                  data-tip="Server routing settings"
-                  aria-label="Server routing settings"
-                  onClick={() => openServerRoutingModal()}
-                >
-                  <IconSettings />
-                </button>
-                <button
-                  type="button"
                   class="btn btn--sm"
-                  onClick={() => setAddServerOpen((v) => !v)}
+                  onClick={() =>
+                    openServerRoutingModal({ focusAddInput: quickServers().length === 0 })
+                  }
                 >
-                  <IconPlus />
-                  <span>Add Server</span>
+                  <Show when={quickServers().length > 0} fallback={<IconPlus />}>
+                    <IconSliders />
+                  </Show>
+                  <span>{quickServers().length > 0 ? "Manage Servers" : "Add Server"}</span>
                 </button>
               </div>
             </div>
 
-            <Show when={addServerOpen()}>
-              <div class="add-server-bar">
-                <input
-                  type="text"
-                  placeholder={
-                    quickServers().length >= 6
-                      ? "Quick Join deck full (6/6 servers)"
-                      : "Enter server address (e.g. play.hypixel.net)..."
-                  }
-                  disabled={quickServers().length >= 6}
-                  value={newServerAddress()}
-                  onInput={(e) => setNewServerAddress(e.currentTarget.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" && quickServers().length < 6) handleAddServer();
-                    if (e.key === "Escape") setAddServerOpen(false);
-                  }}
-                />
-                <button
-                  type="button"
-                  class="btn btn--primary btn--sm"
-                  disabled={quickServers().length >= 6}
-                  onClick={handleAddServer}
-                >
-                  Add
-                </button>
-                <button
-                  type="button"
-                  class="btn btn--sm"
-                  onClick={() => setAddServerOpen(false)}
-                >
-                  Cancel
-                </button>
-              </div>
-            </Show>
-
-            <Show
-              when={filteredHeroItems().length > 0}
-              fallback={
-                <div class="switcher-empty">
-                  {dispatchMode() === "servers"
-                    ? "No quick-join servers added yet. Click Add Server above to pin one."
-                    : "No recent worlds found yet. Launch an instance in Library to populate Quick Switch."}
-                </div>
-              }
+            <div
+              class="switcher-rail"
+              style={{ "--sw-cols": String(switcherSlots()) }}
             >
-              <div
-                class="switcher-rail"
-                style={{ "--sw-cols": String(switcherSlots()) }}
-              >
-                <For each={visibleHeroItems()}>
-                  {(entry) => {
-                    const isSelected = () => activeHero()?.key === entry.key;
-                    if (entry.kind === "world") {
-                      const w = entry.world;
-                      const loaderKey = w.loader || "vanilla";
-                      return (
-                        <div
-                          class={`sw-tile sw-tile--${loaderKey} ${isSelected() ? "selected" : ""}`}
-                          role="button"
-                          tabIndex={0}
-                          onClick={() => setSelectedHeroKey(entry.key)}
-                          onDblClick={() => launchHeroEntry(entry)}
-                          onKeyDown={(e) => {
-                            if (e.key === "Enter" || e.key === " ") {
-                              e.preventDefault();
-                              setSelectedHeroKey(entry.key);
-                            }
-                          }}
-                        >
-                          <div class={`sw-art ${bannerColor(loaderKey)}`}>
-                            <Show when={w.worldIcon} fallback={<IconGlobe />}>
-                              <img src={w.worldIcon!} alt="" draggable={false} />
-                            </Show>
-                          </div>
-                          <div class="sw-body">
-                            <div class="sw-body-top">
-                              <span class="sw-kicker">
-                                {loaderLabel(loaderKey)} {w.gameVersion}
-                              </span>
-                              <button
-                                type="button"
-                                class="sw-go tip-right"
-                                aria-label={`Play ${w.worldName}`}
-                                data-tip={`Play ${w.worldName}`}
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  launchHeroEntry(entry);
-                                }}
-                              >
-                                <IconPlay />
-                              </button>
-                            </div>
-                            <div class="sw-info">
-                              <div class="sw-name">{w.worldName}</div>
-                              <div class="sw-sub">
-                                <span class="sw-sub-inst">{w.instanceName}</span>
-                              </div>
-                            </div>
-                            <div class="sw-foot">
-                              <span>{w.playTimeSeconds > 0 ? `${formatPlaytime(w.playTimeSeconds)} played` : "World"}</span>
-                              <Show when={isSelected()}>
-                                <span class="sw-foot-active">Selected</span>
-                              </Show>
-                            </div>
-                          </div>
-                        </div>
-                      );
-                    }
-
-                    const srv = entry.server;
-                    const ping = () => serverPings()[srv.address];
-                    const srvIcon = () => ping()?.favicon || srv.favicon;
+              <For each={visibleHeroItems()}>
+                {(entry) => {
+                  const isSelected = () => activeHero()?.key === entry.key;
+                  if (entry.kind === "instance") {
+                    const inst = entry.instance;
+                    const loaderKey = inst.loader.type || "vanilla";
+                    const iconSrc = () => resolveAssetUrl(inst.icon);
                     return (
                       <div
-                        class={`sw-tile sw-tile--server ${isSelected() ? "selected" : ""}`}
+                        class={`sw-tile sw-tile--${loaderKey} ${isSelected() ? "selected" : ""}`}
                         role="button"
                         tabIndex={0}
                         onClick={() => setSelectedHeroKey(entry.key)}
@@ -1226,27 +1128,21 @@ const Home: Component = () => {
                           }
                         }}
                       >
-                        <div class="sw-art sw-art--server">
-                          <Show when={srvIcon()} fallback={<IconServer />}>
-                            {(icon) => <img src={icon()} alt="" draggable={false} decoding="sync" />}
+                        <div class={`sw-art ${bannerColor(loaderKey)}`}>
+                          <Show when={iconSrc()} fallback={<IconLayers />}>
+                            {(src) => <img src={src()} alt="" draggable={false} />}
                           </Show>
                         </div>
                         <div class="sw-body">
                           <div class="sw-body-top">
-                            <Show
-                              when={ping()?.ping_ms != null}
-                              fallback={<span class="sw-kicker">Server</span>}
-                            >
-                              <span class="sw-kicker sw-kicker--live">
-                                <span class="sw-live-dot" />
-                                {ping()!.ping_ms}ms
-                              </span>
-                            </Show>
+                            <span class="sw-kicker">
+                              {loaderLabel(loaderKey)} {inst.game_version}
+                            </span>
                             <button
                               type="button"
                               class="sw-go tip-right"
-                              aria-label={`Join ${srv.name}`}
-                              data-tip={`Join ${srv.name}`}
+                              aria-label={`Play ${inst.name}`}
+                              data-tip={`Play ${inst.name}`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 launchHeroEntry(entry);
@@ -1256,16 +1152,18 @@ const Home: Component = () => {
                             </button>
                           </div>
                           <div class="sw-info">
-                            <div class="sw-name">{srv.name}</div>
+                            <div class="sw-name">{inst.name}</div>
                             <div class="sw-sub">
-                              <span class="sw-sub-inst">{srv.address}</span>
+                              <span class="sw-sub-inst">
+                                {inst.mod_count} {inst.mod_count === 1 ? "Mod" : "Mods"} · Ready to launch
+                              </span>
                             </div>
                           </div>
                           <div class="sw-foot">
                             <span>
-                              {ping()?.players_online != null
-                                ? `${ping()!.players_online!.toLocaleString()} online`
-                                : "Quick Join"}
+                              {inst.total_play_seconds > 0
+                                ? `${formatPlaytime(inst.total_play_seconds)} played`
+                                : "Instance"}
                             </span>
                             <Show when={isSelected()}>
                               <span class="sw-foot-active">Selected</span>
@@ -1274,10 +1172,188 @@ const Home: Component = () => {
                         </div>
                       </div>
                     );
-                  }}
-                </For>
-              </div>
-            </Show>
+                  }
+
+                  if (entry.kind === "world") {
+                    const w = entry.world;
+                    const loaderKey = w.loader || "vanilla";
+                    return (
+                      <div
+                        class={`sw-tile sw-tile--${loaderKey} ${isSelected() ? "selected" : ""}`}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => setSelectedHeroKey(entry.key)}
+                        onDblClick={() => launchHeroEntry(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            setSelectedHeroKey(entry.key);
+                          }
+                        }}
+                      >
+                        <div class={`sw-art ${bannerColor(loaderKey)}`}>
+                          <Show when={w.worldIcon} fallback={<IconGlobe />}>
+                            <img src={w.worldIcon!} alt="" draggable={false} />
+                          </Show>
+                        </div>
+                        <div class="sw-body">
+                          <div class="sw-body-top">
+                            <span class="sw-kicker">
+                              {loaderLabel(loaderKey)} {w.gameVersion}
+                            </span>
+                            <button
+                              type="button"
+                              class="sw-go tip-right"
+                              aria-label={`Play ${w.worldName}`}
+                              data-tip={`Play ${w.worldName}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                launchHeroEntry(entry);
+                              }}
+                            >
+                              <IconPlay />
+                            </button>
+                          </div>
+                          <div class="sw-info">
+                            <div class="sw-name">{w.worldName}</div>
+                            <div class="sw-sub">
+                              <span class="sw-sub-inst">{w.instanceName}</span>
+                            </div>
+                          </div>
+                          <div class="sw-foot">
+                            <span>{w.playTimeSeconds > 0 ? `${formatPlaytime(w.playTimeSeconds)} played` : "World"}</span>
+                            <Show when={isSelected()}>
+                              <span class="sw-foot-active">Selected</span>
+                            </Show>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  }
+
+                  const srv = entry.server;
+                  const ping = () => serverPings()[srv.address];
+                  const srvIcon = () => ping()?.favicon || srv.favicon;
+                  const linkedInst = () =>
+                    (instances() ?? []).find((i) => i.id === srv.linked_instance_id) ?? null;
+                  const srvSubLabel = () =>
+                    linkedInst()
+                      ? `via ${linkedInst()!.name}`
+                      : srv.name.trim().toLowerCase() === srv.address.trim().toLowerCase()
+                        ? "Ask instance on join"
+                        : srv.address;
+                  return (
+                    <div
+                      class={`sw-tile sw-tile--server ${isSelected() ? "selected" : ""}`}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedHeroKey(entry.key)}
+                      onDblClick={() => launchHeroEntry(entry)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setSelectedHeroKey(entry.key);
+                        }
+                      }}
+                    >
+                      <div class="sw-art sw-art--server">
+                        <Show when={srvIcon()} fallback={<IconServer />}>
+                          {(icon) => <img src={icon()} alt="" draggable={false} decoding="sync" />}
+                        </Show>
+                      </div>
+                      <div class="sw-body">
+                        <div class="sw-body-top">
+                          <Show
+                            when={ping()?.ping_ms != null}
+                            fallback={<span class="sw-kicker">Server</span>}
+                          >
+                            <span class="sw-kicker sw-kicker--live">
+                              <span class="sw-live-dot" />
+                              {ping()!.ping_ms}ms
+                            </span>
+                          </Show>
+                          <button
+                            type="button"
+                            class="sw-go tip-right"
+                            aria-label={`Join ${srv.name}`}
+                            data-tip={`Join ${srv.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              launchHeroEntry(entry);
+                            }}
+                          >
+                            <IconPlay />
+                          </button>
+                        </div>
+                        <div class="sw-info">
+                          <div class="sw-name">{srv.name}</div>
+                          <div class="sw-sub">
+                            <span class="sw-sub-inst">{srvSubLabel()}</span>
+                          </div>
+                        </div>
+                        <div class="sw-foot">
+                          <span>
+                            {ping()?.players_online != null
+                              ? `${ping()!.players_online!.toLocaleString()} online`
+                              : "Quick Join"}
+                          </span>
+                          <Show when={isSelected()}>
+                            <span class="sw-foot-active">Selected</span>
+                          </Show>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                }}
+              </For>
+
+              {/* Actionable 104px ghost slot when no instances exist */}
+              <Show
+                when={
+                  dispatchMode() !== "servers" &&
+                  (instances() ?? []).length === 0 &&
+                  (recentWorlds() ?? []).length === 0
+                }
+              >
+                <button
+                  type="button"
+                  class="sw-ghost-tile"
+                  onClick={() => setActiveScreen("create-choose")}
+                >
+                  <span class="sw-ghost-icon">
+                    <IconPlus />
+                  </span>
+                  <span class="sw-ghost-text">
+                    <span class="sw-ghost-title">Create Instance</span>
+                    <span class="sw-ghost-sub">Install Vanilla, Fabric, or a Modpack</span>
+                  </span>
+                </button>
+              </Show>
+
+              {/* Connected 104px ghost slot for adding a server when deck has room */}
+              <Show
+                when={
+                  dispatchMode() !== "worlds" &&
+                  quickServers().length < 6 &&
+                  switcherPage() >= switcherTotalPages() - 1 &&
+                  visibleHeroItems().length < switcherSlots()
+                }
+              >
+                <button
+                  type="button"
+                  class="sw-ghost-tile"
+                  onClick={() => openServerRoutingModal({ focusAddInput: true })}
+                >
+                  <span class="sw-ghost-icon">
+                    <IconPlus />
+                  </span>
+                  <span class="sw-ghost-text">
+                    <span class="sw-ghost-title">Add Server</span>
+                    <span class="sw-ghost-sub">Pin IP &amp; assign launch instance</span>
+                  </span>
+                </button>
+              </Show>
+            </div>
           </div>
         </div>
 

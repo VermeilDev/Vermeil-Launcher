@@ -1766,6 +1766,25 @@
   background: var(--success-soft);
   color: var(--success);
 }
+.hero-tag--route {
+  appearance: none;
+  border: 1px solid var(--border-strong);
+  background: var(--surface-panel);
+  color: var(--text-muted);
+  font-family: var(--font);
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.hero-tag--route:hover {
+  background: var(--surface-raised);
+  border-color: var(--border-hover);
+  color: var(--text);
+}
+.hero-tag--route svg {
+  width: 11px;
+  height: 11px;
+  color: var(--accent);
+}
 .hero-tag-dot {
   width: 6px;
   height: 6px;
@@ -1780,6 +1799,9 @@
   margin-top: 6px;
   flex-wrap: wrap;
 }
+.hero-actions .btn {
+  align-self: center;
+}
 
 .btn--hero-icon {
   width: 46px;
@@ -1788,6 +1810,7 @@
   border-radius: 8px;
   justify-content: center;
   color: var(--text-muted);
+  box-shadow: 0 4px 0 var(--key-shelf), var(--key-rim);
 }
 .btn--hero-icon svg {
   width: 18px;
@@ -1795,6 +1818,38 @@
 }
 .btn--hero-icon:hover:not(:disabled) {
   color: var(--text);
+  transform: translateY(1px);
+  box-shadow: 0 3px 0 var(--key-shelf), var(--key-rim);
+}
+.btn--hero-icon:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 transparent;
+}
+
+.btn--hero-secondary {
+  height: 46px;
+  padding: 0 18px;
+  font-size: 13px;
+  font-weight: 600;
+  border-radius: 8px;
+  color: var(--text);
+  box-shadow: 0 4px 0 var(--key-shelf), var(--key-rim);
+}
+.btn--hero-secondary svg {
+  width: 15px;
+  height: 15px;
+  color: var(--text-muted);
+}
+.btn--hero-secondary:hover:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: 0 3px 0 var(--key-shelf), var(--key-rim);
+}
+.btn--hero-secondary:hover:not(:disabled) svg {
+  color: var(--text);
+}
+.btn--hero-secondary:active:not(:disabled) {
+  transform: translateY(4px);
+  box-shadow: 0 0 0 transparent;
 }
 
 /* Callout stat leaders + frameless 3D character on right */
@@ -1983,31 +2038,6 @@
   vertical-align: middle;
 }
 
-.add-server-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: var(--surface-panel);
-  border: 1px solid var(--accent);
-}
-.add-server-bar input {
-  flex: 1;
-  height: 29px;
-  padding: 0 10px;
-  border-radius: 6px;
-  border: 1px solid var(--border);
-  background: rgba(0, 0, 0, 0.28);
-  color: var(--text);
-  font-family: var(--font);
-  font-size: 12.5px;
-  outline: none;
-}
-.add-server-bar input:focus {
-  border-color: var(--accent);
-}
-
 .switcher-rail {
   display: grid;
   grid-template-columns: repeat(var(--sw-cols, 4), minmax(0, 1fr));
@@ -2022,6 +2052,64 @@
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--surface-panel) 75%, transparent);
   border: 1px dashed var(--border-strong);
+}
+
+/* Connected ghost action tile matching .sw-tile's 104px height */
+.sw-ghost-tile {
+  appearance: none;
+  height: 104px;
+  border-radius: var(--radius-md);
+  border: 1px dashed var(--border-strong);
+  background: color-mix(in srgb, var(--surface-panel) 50%, transparent);
+  backdrop-filter: blur(10px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 11px;
+  padding: 0 16px;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-family: var(--font);
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.14s var(--ease-out);
+}
+.sw-ghost-tile:hover {
+  background: color-mix(in srgb, var(--accent) 8%, var(--surface-panel));
+  border-color: var(--accent);
+  color: var(--text);
+  transform: translateY(-2px);
+}
+.sw-ghost-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-panel);
+  border: 1px solid var(--border-strong);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--accent);
+}
+.sw-ghost-icon svg {
+  width: 16px;
+  height: 16px;
+}
+.sw-ghost-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.sw-ghost-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text);
+}
+.sw-ghost-sub {
+  font-size: 11px;
+  color: var(--text-muted);
+  line-height: 1.3;
 }
 
 .sw-tile {
