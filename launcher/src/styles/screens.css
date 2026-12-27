@@ -232,23 +232,6 @@
   border-color: var(--accent);
 }
 
-.locker-card--add {
-  border-style: dashed;
-  justify-content: center;
-}
-.locker-add-icon {
-  width: 40px;
-  height: 54px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: var(--accent);
-}
-.locker-add-icon svg {
-  width: 22px;
-  height: 22px;
-}
-
 .locker-card-thumb {
   width: 56px;
   height: 58px;
@@ -349,20 +332,15 @@
 .locker-empty {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
+  justify-content: center;
+  min-height: 76px;
   padding: 16px 14px;
   border-radius: 9px;
   border: 1px dashed var(--border-strong);
   background: rgba(255, 255, 255, 0.02);
   font-size: 12px;
   color: var(--text-muted);
-  flex-wrap: wrap;
-}
-.locker-empty-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
+  text-align: center;
 }
 
 .skins-studio {

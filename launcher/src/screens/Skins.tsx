@@ -1799,29 +1799,11 @@ const Skins: Component = () => {
               when={(localSkins() ?? []).length > 0}
               fallback={
                 <div class="locker-empty">
-                  <span>No skins saved in your local wardrobe yet.</span>
-                  <div class="locker-empty-actions">
-                    <button
-                      type="button"
-                      class="btn btn--primary btn--sm"
-                      onClick={handleUpload}
-                      disabled={busy() !== null}
-                    >
-                      <IconUpload />
-                      <span>Import Skin</span>
-                    </button>
-                    <Show when={!isOfflineAccount()}>
-                      <button
-                        type="button"
-                        class="btn btn--sm"
-                        onClick={handleSyncHistory}
-                        disabled={busy() !== null}
-                      >
-                        <IconReload class={busy() === "sync" ? "icon-spin" : undefined} />
-                        <span>Sync Previous Skins</span>
-                      </button>
-                    </Show>
-                  </div>
+                  <span>
+                    {isOfflineAccount()
+                      ? "No skins saved yet. Use Import Skin above to add one."
+                      : "No skins saved yet. Use Import Skin or Sync above to populate your wardrobe."}
+                  </span>
                 </div>
               }
             >
@@ -1960,20 +1942,6 @@ const Skins: Component = () => {
                   );
                 }}
               </For>
-
-              {/* Add Custom Cape Tile */}
-              <div
-                class="locker-card locker-card--add"
-                onClick={() => {
-                  if (busy() === null) openNewCape();
-                }}
-              >
-                <div class="locker-add-icon">
-                  <IconPlus />
-                </div>
-                <div class="locker-card-name">Custom Cape</div>
-                <div class="locker-card-sub">Companion</div>
-              </div>
             </div>
           </Show>
         </div>

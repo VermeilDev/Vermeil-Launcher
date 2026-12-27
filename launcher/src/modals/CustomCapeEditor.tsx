@@ -558,8 +558,9 @@ const CustomCapeEditor: Component<Props> = (props) => {
       viewer = new SkinViewer({ canvas: previewCanvas, width: 248, height: 342 });
       viewer.controls.enableZoom = false;
       viewer.zoom = 0.8;
-      // Slight 3/4 back angle so the cape is immediately visible on the player's back.
-      viewer.playerObject.rotation.y = Math.PI - 0.28;
+      // Straight-on 180° back view matching the Capes & Wings stage.
+      viewer.playerObject.rotation.y = Math.PI;
+      viewer.controls.update();
       if (props.skinTexture) {
         try {
           viewer.loadSkin(props.skinTexture);
