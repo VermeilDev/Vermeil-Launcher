@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 VermeilDev
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-import { Component, createEffect, createSignal, Show } from "solid-js";
+import { Component, createEffect, createSignal, onMount, Show } from "solid-js";
 import { validateJavaPath, setJavaPath } from "../ipc/commands";
 import { showToast } from "../App";
 
@@ -37,11 +37,23 @@ interface Props {
   onCommit: (path: string) => void;
   /** Disables the input while one of the slot's other actions is busy. */
   disabled?: boolean;
+  /** Automatically focus and select the path on mount (inline edit mode). */
+  autoFocus?: boolean;
+  /** Called when inline editing finishes (commit, no-op blur, or Escape). */
+  onDone?: () => void;
 }
 
 const JavaPathInput: Component<Props> = (props) => {
   const [draft, setDraft] = createSignal(props.value);
   const [validating, setValidating] = createSignal(false);
+  let inputRef: HTMLInputElement | undefined;
+
+  onMount(() => {
+    if (props.autoFocus && inputRef) {
+      inputRef.focus();
+      inputRef.select();
+    }
+  });
 
   // Reset the draft when the parent changes the committed value (e.g. after
   // a Detect / Browse / Install action elsewhere on the slot).
@@ -60,11 +72,15 @@ const JavaPathInput: Component<Props> = (props) => {
         showToast({ title: "Failed to clear path", message: String(e), type: "error" });
         setDraft(props.value);
       }
+      props.onDone?.();
       return;
     }
 
     // Same as the committed value? No-op.
-    if (next === props.value) return;
+    if (next === props.value) {
+      props.onDone?.();
+      return;
+    }
 
     setValidating(true);
     try {
@@ -89,12 +105,14 @@ const JavaPathInput: Component<Props> = (props) => {
       setDraft(props.value);
     } finally {
       setValidating(false);
+      props.onDone?.();
     }
   };
 
   return (
     <div class="java-slot-input-wrap">
       <input
+        ref={inputRef}
         class="java-slot-input"
         type="text"
         spellcheck={false}
@@ -108,7 +126,7 @@ const JavaPathInput: Component<Props> = (props) => {
             (e.currentTarget as HTMLInputElement).blur();
           } else if (e.key === "Escape") {
             setDraft(props.value);
-            (e.currentTarget as HTMLInputElement).blur();
+            props.onDone?.();
           }
         }}
       />

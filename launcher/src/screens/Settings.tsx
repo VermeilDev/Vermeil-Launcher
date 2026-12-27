@@ -10,13 +10,13 @@ import { checkForUpdates } from "../services/updater";
 import { getVersion } from "@tauri-apps/api/app";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { open as openFileDialog } from "@tauri-apps/plugin-dialog";
-import { IconDownload, IconSearch, IconFolderOpen, IconTrash, IconModrinth, IconCurseForge, IconChevronRight, IconGlobe, IconMonitor, IconBolt, IconX, IconInfo, IconPalette, IconCpu, IconHardDrive, IconPuzzle, IconEye, IconEyeOff } from "../components/Icons";
+import { IconDownload, IconReload, IconSearch, IconFolderOpen, IconTrash, IconModrinth, IconCurseForge, IconChevronRight, IconGlobe, IconMonitor, IconBolt, IconX, IconInfo, IconPalette, IconCpu, IconHardDrive, IconPuzzle, IconEye, IconEyeOff } from "../components/Icons";
 import JavaPathInput from "../components/JavaPathInput";
 import JavaChooserModal from "../modals/JavaChooserModal";
 import Dropdown from "../components/Dropdown";
 import KeybindCapture from "../components/KeybindCapture";
 import { loaderBadgeClass, loaderLabel } from "../lib/loader";
-import { javaActionButtonLabel, javaActionButtonTip, javaVendorShortName, javaVendorOwner } from "../lib/java";
+import { detectJavaVendor, javaActionButtonLabel, javaActionButtonTip, javaVendorFullName, javaVendorShortName, javaVendorOwner } from "../lib/java";
 import { KEYBINDS, resolveBinding } from "../lib/keybinds";
 import { listen } from "@tauri-apps/api/event";
 import { resolveAssetUrl } from "../lib/assets";
@@ -143,10 +143,11 @@ const Settings: Component = () => {
   );
   const matchesMemory = () => isLaunchSection() || matches(
     "Memory", "RAM", "Maximum RAM", "Maximum memory", "allocation", "adaptive", "heap", "mb", "gb",
-    "GC preset", "Garbage collection", "g1gc", "zgc", "shenandoah", "Managed Java runtime", "Adoptium", "Zulu", "Corretto"
+    "GC preset", "Garbage collection", "g1gc", "zgc", "shenandoah"
   );
   const matchesJava = () => isLaunchSection() || matches(
-    "Java", "jdk", "jre", "runtime", "Adoptium", "System Java", "slots", "location", "detect", "browse", "install", "8", "17", "21", "25"
+    "Java", "jdk", "jre", "runtime", "Managed Java runtime", "distribution", "provider",
+    "Adoptium", "Temurin", "Zulu", "Corretto", "System Java", "slots", "location", "detect", "scan", "browse", "install", "8", "17", "21", "25"
   );
   const matchesVideo = () => isGameSection() || matches(
     "Video", "Display", "Rendering", "Max FPS", "fps", "framerate", "VSync", "vertical sync",
@@ -348,6 +349,25 @@ const Settings: Component = () => {
     if (userSet) return userSet;
     return detectionFor(major)?.path ?? "";
   };
+  /** Detection metadata matching the currently active path for a major. */
+  const activeDetectionFor = (major: number): JavaInstall | undefined => {
+    const current = javaPathFor(major);
+    if (current) {
+      const exact = javaDetections().find((i) => i.path === current);
+      if (exact) return exact;
+    }
+    return detectionFor(major);
+  };
+  /** Compact tail-preserving path display so the JDK directory + binary stay legible. */
+  const compactJavaPath = (p: string): string => {
+    const parts = p.split(/[\\/]/).filter(Boolean);
+    if (parts.length <= 4) return p;
+    const sep = p.includes("\\") ? "\\" : "/";
+    return `…${sep}${parts.slice(-4).join(sep)}`;
+  };
+  const [scanningAllJava, setScanningAllJava] = createSignal(false);
+  const [editingJavaMajor, setEditingJavaMajor] = createSignal<number | null>(null);
+  const readyJavaCount = () => JAVA_SLOTS.filter((m) => Boolean(javaPathFor(m))).length;
 
   // Chooser-modal state. When `Detect` finds more than one matching JRE for
   // a major, we surface this modal so the user picks one explicitly instead
@@ -368,13 +388,14 @@ const Settings: Component = () => {
 
   const runDetect = async (major?: number) => {
     if (major !== undefined) setJavaSlotBusy(major, "detect");
+    else setScanningAllJava(true);
     try {
       const found = await detectJavaInstallations();
       setJavaDetections(found);
       if (major !== undefined) {
         const matches = found.filter((i) => i.major === major);
         if (matches.length === 0) {
-          showToast({ title: `Java ${major} not found`, message: "Try Install recommended or Browse manually.", type: "info" });
+          showToast({ title: `Java ${major} not found`, message: "Try Install or Browse manually.", type: "info" });
         } else if (matches.length === 1) {
           await applyDetection(major, matches[0]);
         } else {
@@ -389,6 +410,7 @@ const Settings: Component = () => {
       showToast({ title: "Detection failed", message: String(e), type: "error" });
     } finally {
       if (major !== undefined) setJavaSlotBusy(major, null);
+      else setScanningAllJava(false);
     }
   };
 
@@ -1158,51 +1180,77 @@ const Settings: Component = () => {
                         </div>
                       </div>
                     </Show>
-
-                    <Show when={isLaunchSection() || matches("managed java", "java runtime", "adoptium", "zulu", "corretto")}>
-                      <div class="settings-list-row">
-                        <div class="setting-info">
-                          <span class="setting-name">Managed Java runtime</span>
-                          <span class="setting-desc">
-                            {settings()!.java_runtime === "zulu"
-                              ? "Azul Zulu (Optimized OpenJDK)"
-                              : settings()!.java_runtime === "corretto"
-                              ? "Amazon Corretto (AWS Production OpenJDK)"
-                              : "Eclipse Adoptium (Temurin · Default)"}
-                          </span>
-                        </div>
-                        <div class="setting-control">
-                          <Dropdown
-                            value={settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime}
-                            options={[
-                              { value: "adoptium", label: "Adoptium (Temurin)" },
-                              { value: "zulu", label: "Azul Zulu" },
-                              { value: "corretto", label: "Amazon Corretto" },
-                            ]}
-                            onChange={(val) => updateSetting("java_runtime", val)}
-                          />
-                        </div>
-                      </div>
-                    </Show>
                   </div>
                 </section>
               </Show>
 
-              {/* Java Runtimes */}
+              {/* Java Runtimes — Unified Provider + Flush-Banded Era Roster */}
               <Show when={!isSearching() || matchesJava()}>
                 <section class="settings-group">
                   <div class="settings-group-header">
                     <span class="settings-group-title">Java Runtimes</span>
-                    <span class="settings-group-hint">Auto-matched per Minecraft era</span>
+                    <span class="settings-group-hint">
+                      {readyJavaCount()} of {JAVA_SLOTS.length} ready · Auto-matched per Minecraft era
+                    </span>
                   </div>
-                  <div class="settings-surface settings-surface-pad">
-                    <div class="java-slots">
+                  <div class="settings-surface">
+                    {/* Unified Provider & System Scan Band */}
+                    <div class="settings-list-row java-provider-row">
+                      <div class="setting-info">
+                        <span class="setting-name">Distribution provider</span>
+                        <span class="setting-desc">
+                          {settings()!.java_runtime === "zulu"
+                            ? "Azul Zulu — used for installs and auto-provisioning"
+                            : settings()!.java_runtime === "corretto"
+                            ? "Amazon Corretto — used for installs and auto-provisioning"
+                            : "Eclipse Adoptium (Temurin) — used for installs and auto-provisioning"}
+                        </span>
+                      </div>
+                      <div class="setting-control java-provider-controls">
+                        <Dropdown
+                          value={settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime}
+                          options={[
+                            { value: "adoptium", label: "Adoptium (Temurin)" },
+                            { value: "zulu", label: "Azul Zulu" },
+                            { value: "corretto", label: "Amazon Corretto" },
+                          ]}
+                          onChange={(val) => updateSetting("java_runtime", val)}
+                        />
+                        <button
+                          type="button"
+                          class="btn btn--neutral java-scan-btn tip-right"
+                          onClick={() => runDetect()}
+                          disabled={scanningAllJava()}
+                          data-tip="Scan system for installed JDKs"
+                        >
+                          <IconReload class={scanningAllJava() ? "icon-spin" : undefined} />
+                          <span>{scanningAllJava() ? "Scanning…" : "Scan"}</span>
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Flush-Banded Runtime Roster */}
+                    <div class="java-roster">
                       <For each={JAVA_SLOTS}>
                         {(major) => {
                           const path = () => javaPathFor(major);
                           const installed = () => Boolean(path());
-                          const det = () => detectionFor(major);
+                          const det = () => activeDetectionFor(major);
                           const busy = () => javaBusy()[major] ?? null;
+                          const targetDistro = () =>
+                            settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime;
+                          const currentVendor = () => detectJavaVendor(path(), det()?.full_version);
+                          const isSameVendor = () => installed() && currentVendor() === targetDistro();
+                          const ownsCurrent = () => {
+                            const p = path();
+                            if (!p) return false;
+                            return javaDetections().some((i) => i.path === p && i.is_vermeil_managed);
+                          };
+                          const vendorDisplay = () => {
+                            const v = currentVendor();
+                            if (v !== "unknown") return javaVendorFullName(v);
+                            return det()?.full_version ? "Custom JDK" : "Custom executable";
+                          };
                           const eraLabel = () => {
                             switch (major) {
                               case 25: return "Minecraft 26.x+";
@@ -1213,88 +1261,151 @@ const Settings: Component = () => {
                             }
                           };
                           return (
-                            <div class="java-slot">
-                              <div class="java-slot-header">
-                                <div class="java-slot-title-wrap">
-                                  <span class="java-slot-title">Java {major}</span>
-                                  <span class="java-slot-subtitle">{eraLabel()}</span>
+                            <div class={`java-row ${installed() ? "java-row--ready" : "java-row--missing"}`}>
+                              {/* Left: Era Identity & Status LED */}
+                              <div class="java-row-era">
+                                <div class="java-row-era-head">
+                                  <span
+                                    class={`java-led ${installed() ? "java-led--ready" : "java-led--missing"}`}
+                                    aria-hidden="true"
+                                  />
+                                  <span class="java-row-title">Java {major}</span>
                                 </div>
-                                <Show when={installed()} fallback={
-                                  <span class="java-status-badge java-status-badge--missing">Missing</span>
-                                }>
-                                  <span class="java-status-badge java-status-badge--ready">
-                                    {det()?.is_vermeil_managed ? "Managed" : "Ready"}
-                                  </span>
-                                </Show>
+                                <span class="java-row-era-sub">{eraLabel()}</span>
                               </div>
-                              <JavaPathInput
-                                major={major}
-                                value={path()}
-                                placeholder={`No Java ${major} configured`}
-                                disabled={busy() !== null}
-                                onCommit={async (newPath) => {
-                                  await refetch();
-                                  if (newPath) {
-                                    try {
-                                      const install = await validateJavaPath(newPath);
-                                      setJavaDetections(prev => {
-                                        const without = prev.filter(i => i.path !== install.path);
-                                        return [...without, install];
-                                      });
-                                    } catch {
-                                      // Already toasted by JavaPathInput on the unhappy path.
-                                    }
-                                  }
-                                }}
-                              />
-                              <Show when={det() && installed()}>
-                                <div class="java-slot-meta">
-                                  {det()!.full_version} · {det()!.arch} · {det()!.source.replace("_", " ")}
-                                </div>
-                              </Show>
-                              <div class="java-slot-actions">
-                                <button
-                                  class={`btn btn--sm tip-below tip-left ${installed() ? "btn--neutral" : "btn--primary"}`}
-                                  onClick={() => runInstall(major)}
-                                  disabled={busy() !== null}
-                                  data-tip={javaActionButtonTip(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, major, det()?.is_vermeil_managed)}
-                                >
-                                  <IconDownload />
-                                  {javaActionButtonLabel(installed(), path(), det()?.full_version, settings()!.java_runtime === "auto" ? "adoptium" : settings()!.java_runtime, busy())}
-                                </button>
-                                <button
-                                  class="btn btn--sm btn--neutral"
-                                  onClick={() => runDetect(major)}
-                                  disabled={busy() !== null}
-                                >
-                                  <IconSearch />
-                                  {busy() === "detect" ? "Detecting..." : "Detect"}
-                                </button>
-                                <button
-                                  class="btn btn--sm btn--neutral"
-                                  onClick={() => runBrowse(major)}
-                                  disabled={busy() !== null}
-                                >
-                                  <IconFolderOpen />
-                                  {busy() === "browse" ? "Picking..." : "Browse"}
-                                </button>
-                                {(() => {
-                                  const d = javaDetections().find((i) => i.path === path());
-                                  const ownsCurrent = d?.is_vermeil_managed === true;
-                                  return (
-                                    <Show when={ownsCurrent}>
+
+                              {/* Middle: Runtime Readout or Inline Path Input */}
+                              <div class="java-row-detail">
+                                <Show
+                                  when={editingJavaMajor() === major}
+                                  fallback={
+                                    <Show
+                                      when={installed()}
+                                      fallback={
+                                        <div class="java-row-empty">
+                                          <span class="java-row-empty-title">Not installed</span>
+                                          <button
+                                            type="button"
+                                            class="java-row-path-btn java-row-path-btn--empty"
+                                            onClick={() => setEditingJavaMajor(major)}
+                                            disabled={busy() !== null}
+                                          >
+                                            Auto-downloads on launch · click to set path manually
+                                          </button>
+                                        </div>
+                                      }
+                                    >
+                                      <div class="java-row-summary">
+                                        <span class="java-row-vendor">{vendorDisplay()}</span>
+                                        <Show when={det()?.full_version}>
+                                          <span class="java-row-ver">{det()!.full_version}</span>
+                                        </Show>
+                                        <span
+                                          class={`java-origin-tag ${ownsCurrent() ? "java-origin-tag--managed" : ""}`}
+                                        >
+                                          {ownsCurrent() ? "Managed" : "System"}
+                                        </span>
+                                        <Show when={det()?.arch}>
+                                          <span class="java-row-arch">{det()!.arch}</span>
+                                        </Show>
+                                      </div>
                                       <button
-                                        class="btn btn--sm btn--danger tip-below tip-right"
-                                        onClick={() => runDelete(major)}
+                                        type="button"
+                                        class="java-row-path-btn"
+                                        onClick={() => setEditingJavaMajor(major)}
                                         disabled={busy() !== null}
-                                        data-tip="Delete managed runtime"
                                       >
-                                        <IconTrash />
-                                        {busy() === "delete" ? "Deleting..." : "Delete"}
+                                        {compactJavaPath(path())}
                                       </button>
                                     </Show>
-                                  );
-                                })()}
+                                  }
+                                >
+                                  <JavaPathInput
+                                    major={major}
+                                    value={path()}
+                                    placeholder={`Paste or enter Java ${major} executable path`}
+                                    disabled={busy() !== null}
+                                    autoFocus
+                                    onDone={() => setEditingJavaMajor(null)}
+                                    onCommit={async (newPath) => {
+                                      await refetch();
+                                      if (newPath) {
+                                        try {
+                                          const install = await validateJavaPath(newPath);
+                                          setJavaDetections(prev => {
+                                            const without = prev.filter(i => i.path !== install.path);
+                                            return [...without, install];
+                                          });
+                                        } catch {
+                                          // Already toasted by JavaPathInput on the unhappy path.
+                                        }
+                                      }
+                                    }}
+                                  />
+                                </Show>
+                              </div>
+
+                              {/* Right: Compact Action Cluster (strict 26px height parity) */}
+                              <div class="java-row-actions">
+                                <button
+                                  type="button"
+                                  class="btn btn--sm btn--neutral java-row-cta tip-right"
+                                  onClick={() => runInstall(major)}
+                                  disabled={busy() !== null}
+                                  data-tip={javaActionButtonTip(
+                                    installed(),
+                                    path(),
+                                    det()?.full_version,
+                                    targetDistro(),
+                                    major,
+                                    ownsCurrent()
+                                  )}
+                                >
+                                  <Show when={isSameVendor()} fallback={<IconDownload />}>
+                                    <IconReload class={busy() === "install" ? "icon-spin" : undefined} />
+                                  </Show>
+                                  <span>
+                                    {javaActionButtonLabel(
+                                      installed(),
+                                      path(),
+                                      det()?.full_version,
+                                      targetDistro(),
+                                      busy()
+                                    )}
+                                  </span>
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn--sm btn--neutral java-icon-btn tip-right"
+                                  onClick={() => runDetect(major)}
+                                  disabled={busy() !== null}
+                                  aria-label={`Detect Java ${major}`}
+                                  data-tip={`Detect installed Java ${major}`}
+                                >
+                                  <IconSearch />
+                                </button>
+                                <button
+                                  type="button"
+                                  class="btn btn--sm btn--neutral java-icon-btn tip-right"
+                                  onClick={() => runBrowse(major)}
+                                  disabled={busy() !== null}
+                                  aria-label={`Browse Java ${major}`}
+                                  data-tip={`Browse for Java ${major} executable`}
+                                >
+                                  <IconFolderOpen />
+                                </button>
+                                <Show when={ownsCurrent()}>
+                                  <button
+                                    type="button"
+                                    class="btn btn--sm btn--danger java-icon-btn tip-right"
+                                    onClick={() => runDelete(major)}
+                                    disabled={busy() !== null}
+                                    aria-label={`Delete managed Java ${major}`}
+                                    data-tip="Delete managed runtime"
+                                  >
+                                    <IconTrash />
+                                  </button>
+                                </Show>
                               </div>
                             </div>
                           );

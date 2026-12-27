@@ -4456,7 +4456,229 @@
 }
 
 
-/* Java Slots Grid & Card Plates */
+/* Unified Java Runtimes Roster (Settings → Launch & Hardware) */
+.settings-surface > .settings-list-row.java-provider-row {
+  background: rgba(255, 255, 255, 0.02);
+}
+.java-provider-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.java-scan-btn {
+  height: var(--control-height-md);
+  align-self: stretch;
+  padding: 0 11px;
+  font-size: 12px;
+  gap: 6px;
+}
+.java-scan-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+.java-roster {
+  display: flex;
+  flex-direction: column;
+}
+.java-row {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 13px 16px;
+  border-top: 1px solid var(--border);
+  transition: background 0.12s ease;
+}
+.java-row:first-child {
+  border-top: none;
+}
+.java-row:hover {
+  background: rgba(255, 255, 255, 0.02);
+}
+.java-row:last-child {
+  border-bottom-left-radius: calc(var(--radius-md) - 1px);
+  border-bottom-right-radius: calc(var(--radius-md) - 1px);
+}
+
+.java-row-era {
+  width: 164px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.java-row-era-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.java-led {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--radius-dot);
+  flex-shrink: 0;
+}
+.java-led--ready {
+  background: var(--success);
+}
+.java-led--missing {
+  background: var(--text-faint);
+  opacity: 0.55;
+}
+.java-row-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  line-height: 1.2;
+}
+.java-row-era-sub {
+  padding-left: 14px;
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  line-height: 1.25;
+}
+
+.java-row-detail {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.java-row-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+.java-row-vendor {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+.java-row-ver {
+  font-size: 11.5px;
+  font-family: var(--font-mono);
+  color: var(--text-muted);
+}
+.java-origin-tag {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  border: 1px solid var(--border);
+  background: rgba(255, 255, 255, 0.04);
+  color: var(--text-muted);
+  box-shadow: none;
+}
+.java-origin-tag--managed {
+  border-color: color-mix(in srgb, var(--success) 35%, transparent);
+  background: color-mix(in srgb, var(--success) 12%, transparent);
+  color: var(--success);
+}
+.java-row-arch {
+  font-size: 10.5px;
+  font-family: var(--font-mono);
+  color: var(--text-faint);
+}
+
+.java-row-empty {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.java-row-empty-title {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.java-row-path-btn {
+  display: block;
+  max-width: 100%;
+  padding: 0;
+  margin: 0;
+  border: none;
+  background: transparent;
+  color: var(--text-faint);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color 0.12s ease;
+}
+.java-row-path-btn:hover {
+  color: var(--text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.java-row-path-btn--empty {
+  font-family: inherit;
+  font-size: 11.5px;
+}
+.java-row-path-btn:disabled {
+  cursor: default;
+  opacity: 0.6;
+  text-decoration: none;
+}
+
+.java-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.java-row-cta {
+  height: var(--control-height-sm);
+  align-self: stretch;
+  padding: 0 9px;
+  font-size: 11.5px;
+  gap: 5px;
+  white-space: nowrap;
+}
+.java-row-cta svg {
+  width: 12px;
+  height: 12px;
+}
+.java-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height-sm);
+  height: var(--control-height-sm);
+  min-width: var(--control-height-sm);
+  padding: 0;
+  align-self: stretch;
+}
+.java-icon-btn svg {
+  width: 13px;
+  height: 13px;
+}
+
+@media (max-width: 780px) {
+  .java-row {
+    flex-wrap: wrap;
+    row-gap: 10px;
+  }
+  .java-row-era {
+    width: auto;
+  }
+  .java-row-detail {
+    flex-basis: 100%;
+    order: 3;
+  }
+  .java-row-actions {
+    margin-left: auto;
+  }
+}
+
+/* Java Slots Grid & Card Plates (used by OnboardingWizard) */
 .java-slots {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
